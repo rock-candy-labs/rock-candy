@@ -32,7 +32,7 @@ A task needs only a title. Describe it in your own words, point to a card or doc
 - **Execute:** goes straight to work, following `plan.md` if it exists.
 - **Just open:** has the same context and waits for you.
 
-Your instructions still apply to all of them. Leaving the agent returns to Rock Candy, and you can open the task again at any time.
+Press `v` on any of them, or on the home and workspace screens, to see the command, the request and the full context before running. Your instructions still apply to all of them. Leaving the agent returns to Rock Candy, and you can open the task again at any time.
 
 Each project of a task gets a git worktree on the branch `task/<name>`, created from the remote's main branch, so tasks never share a working folder. Ignored files such as `.env` do not come along; set a setup command in the project to copy them:
 

@@ -106,11 +106,17 @@ func Task(workspace, id string) View {
 				})
 			})
 		}
+		item := func(label, detail string, mode launch.Mode) Item {
+			return Item{Label: label, Detail: detail, Enter: open(mode), Preview: agentEffect(func(a launch.Agent) Effect {
+				return Preview(strings.ToUpper(label)+" WITH "+strings.ToUpper(a.Name),
+					func() (string, error) { return launch.TaskPreview(s, t, a, mode) }, open(mode))
+			})}
+		}
 		var run []Item
 		for _, mode := range launch.Modes {
-			run = append(run, Item{Label: mode.Name, Detail: mode.Detail, Enter: open(mode)})
+			run = append(run, item(mode.Name, mode.Detail, mode))
 		}
-		run = append(run, Item{Label: "Just open", Detail: "the agent has the context and waits for you", Enter: open(launch.Mode{})})
+		run = append(run, item("Just open", "the agent has the context and waits for you", launch.Mode{}))
 		plan := filepath.Join(s.TaskDir(t), "plan.md")
 		if _, err := os.Stat(plan); err == nil {
 			run = append(run, Item{Label: "Read or edit the plan", Detail: plan, Enter: editFile(plan)})
@@ -259,6 +265,15 @@ func agentEffect(open func(launch.Agent) Effect) Effect {
 			return Screen{Title: "AGENT", Sections: []Section{{Title: "Open with", Empty: "Install Claude Code or Codex.", Items: items}}}, nil
 		})(m)
 	}
+}
+
+// workspacePreview shows what the agent key opens.
+func workspacePreview(s *store.Store, id string) Effect {
+	return agentEffect(func(a launch.Agent) Effect {
+		return Preview("AGENT WITH "+strings.ToUpper(a.Name), func() (string, error) {
+			return launch.WorkspacePreview(s, id, a)
+		}, workspaceAgent(s, id)(a))
+	})
 }
 
 func workspaceAgent(s *store.Store, id string) func(launch.Agent) Effect {

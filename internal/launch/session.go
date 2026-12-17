@@ -100,6 +100,57 @@ func FindMode(id string) (Mode, error) {
 	return Mode{}, fmt.Errorf("invalid mode %q; use plan, both or execute", id)
 }
 
+// TaskPreview shows what Task would run: the command, the request and the
+// context, without writing anything.
+func TaskPreview(s *store.Store, t store.Task, a Agent, mode Mode) (string, error) {
+	content, err := Context(s, t.Workspace, &t)
+	if err != nil {
+		return "", err
+	}
+	cmd, err := session(s, a, t.Workspace, s.TaskDir(t), taskPrompt(mode))
+	if err != nil {
+		return "", err
+	}
+	return preview(cmd, taskPrompt(mode), content), nil
+}
+
+// WorkspacePreview does the same for Workspace.
+func WorkspacePreview(s *store.Store, workspace string, a Agent) (string, error) {
+	content, err := Context(s, workspace, nil)
+	if err != nil {
+		return "", err
+	}
+	cmd, err := session(s, a, workspace, s.ScopeDir(workspace), "")
+	if err != nil {
+		return "", err
+	}
+	return preview(cmd, "", content), nil
+}
+
+func preview(cmd *exec.Cmd, prompt, content string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "COMMAND\ncd %s\n%s", cmd.Dir, cmd.Args[0])
+	for _, arg := range cmd.Args[1:] {
+		if arg == prompt {
+			arg = "<request>"
+		}
+		fmt.Fprintf(&b, " %s", arg)
+	}
+	request := "(none: the agent waits for you)"
+	if prompt != "" {
+		request = prompt
+	}
+	fmt.Fprintf(&b, "\n\nREQUEST\n%s\n\nCONTEXT (AGENTS.md, about %d tokens)\n%s", request, len(content)/4, content)
+	return b.String()
+}
+
+func taskPrompt(mode Mode) string {
+	if mode.prompt == "" {
+		return ""
+	}
+	return mode.prompt + " Follow the other instructions you were given."
+}
+
 // Task opens an agent in the task's folder. With an empty mode, it waits for the
 // person. Call PrepareTask before.
 func Task(s *store.Store, t store.Task, a Agent, mode Mode) (*exec.Cmd, error) {
@@ -110,11 +161,7 @@ func Task(s *store.Store, t store.Task, a Agent, mode Mode) (*exec.Cmd, error) {
 	if err := writeContext(s.TaskDir(t), content); err != nil {
 		return nil, err
 	}
-	prompt := mode.prompt
-	if prompt != "" {
-		prompt += " Follow the other instructions you were given."
-	}
-	return session(s, a, t.Workspace, s.TaskDir(t), prompt)
+	return session(s, a, t.Workspace, s.TaskDir(t), taskPrompt(mode))
 }
 
 // BuildKnowledge opens an agent that writes or updates a base. Call done when

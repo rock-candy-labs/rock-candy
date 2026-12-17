@@ -21,6 +21,10 @@ type Screen struct {
 	Subtitle string
 	Sections []Section
 	Actions  []Action
+	// Text, when set, is shown instead of sections and scrolls with the arrows.
+	// Enter runs Run.
+	Text string
+	Run  Effect
 }
 
 type Section struct {
@@ -30,10 +34,11 @@ type Section struct {
 }
 
 type Item struct {
-	Label  string
-	Detail string
-	Enter  Effect
-	Remove Effect
+	Label   string
+	Detail  string
+	Enter   Effect
+	Remove  Effect
+	Preview Effect // shows what Enter will do
 }
 
 type Action struct {
@@ -187,10 +192,26 @@ func (m *Model) screenKey(key string) tea.Cmd {
 	case "up", "k":
 		top.cursor = max(top.cursor-1, 0)
 	case "down", "j":
-		top.cursor = max(min(top.cursor+1, len(items)-1), 0)
+		last := len(items) - 1
+		if m.screen.Text != "" {
+			last = len(m.textLines()) - 1
+		}
+		top.cursor = max(min(top.cursor+1, last), 0)
+	case "pgdown", " ":
+		if m.screen.Text != "" {
+			top.cursor = max(min(top.cursor+m.height/2, len(m.textLines())-1), 0)
+		}
+	case "pgup":
+		top.cursor = max(top.cursor-m.height/2, 0)
 	case "enter":
-		if len(items) > 0 {
+		if m.screen.Text != "" {
+			effect = m.screen.Run
+		} else if len(items) > 0 {
 			effect = items[top.cursor].Enter
+		}
+	case "v":
+		if len(items) > 0 {
+			effect = items[top.cursor].Preview
 		}
 	case "d":
 		if len(items) > 0 {
@@ -271,7 +292,42 @@ func (m *Model) refresh() {
 		m.err = err
 	}
 	m.screen = screen
-	top.cursor = max(min(top.cursor, len(m.items())-1), 0)
+	limit := len(m.items())
+	if screen.Text != "" {
+		limit = len(m.textLines())
+	}
+	top.cursor = max(min(top.cursor, limit-1), 0)
+}
+
+// textLines breaks the text to the window's width.
+func (m *Model) textLines() []string {
+	text := m.screen.Text
+	if m.width > 0 {
+		text = lipgloss.NewStyle().Width(m.width).Render(text)
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " ")
+	}
+	return lines
+}
+
+// Preview shows a text, such as what an agent will receive, and runs the
+// effect when the person presses enter.
+func Preview(title string, build func() (string, error), run Effect) Effect {
+	return func(m *Model) tea.Cmd {
+		text, err := build()
+		if err != nil {
+			m.err = err
+			return nil
+		}
+		return Open(func(*store.Store) (Screen, error) {
+			return Screen{Title: title, Text: text, Run: func(m *Model) tea.Cmd {
+				m.back()
+				return run(m)
+			}}, nil
+		})(m)
+	}
 }
 
 func (m *Model) items() []Item {
@@ -296,6 +352,11 @@ func (m *Model) View() string {
 	}
 	body, selected := m.list()
 	help := m.help()
+	text := m.screen.Text != "" && m.form == nil
+	if text {
+		body, selected = m.textLines(), m.stack[len(m.stack)-1].cursor
+		help = "enter run  ↑↓ space pgup scroll  esc back  q quit"
+	}
 	if m.form != nil {
 		title, body, selected = m.form.Title, nil, 0
 		for _, in := range m.inputs {
@@ -315,6 +376,9 @@ func (m *Model) View() string {
 	if room := m.height - len(header) - len(footer); m.height > 0 && len(body) > max(room, 1) {
 		room = max(room, 1)
 		start := min(max(selected-room/2, 0), len(body)-room)
+		if text { // a text scrolls from its top line
+			start = min(selected, len(body)-room)
+		}
 		body = body[start : start+room]
 	}
 	lines := append(append(header, body...), footer...)
@@ -380,6 +444,9 @@ func (m *Model) help() string {
 		}
 		if item.Remove != nil {
 			keys = append(keys, "d remove")
+		}
+		if item.Preview != nil {
+			keys = append(keys, "v preview")
 		}
 	}
 	for _, a := range m.screen.Actions {

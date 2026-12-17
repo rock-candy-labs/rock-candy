@@ -59,6 +59,7 @@ func Home(s *store.Store) (Screen, error) {
 	)
 	screen.Actions = []Action{
 		{"a", "agent", agentEffect(workspaceAgent(s, ""))},
+		{"v", "preview agent", workspacePreview(s, "")},
 		{"n", "new workspace", Ask(Form{
 			Title:  "New workspace",
 			Fields: []string{"Name", "Description (optional)"},
@@ -149,6 +150,7 @@ func Workspace(id string) View {
 		}
 		screen.Actions = []Action{
 			{"a", "agent", agentEffect(workspaceAgent(s, id))},
+			{"v", "preview agent", workspacePreview(s, id)},
 			{"n", "new task", newTask(s, id)},
 			{"p", "add project", Open(PickProject(id))},
 			{"l", "add link", Ask(Form{

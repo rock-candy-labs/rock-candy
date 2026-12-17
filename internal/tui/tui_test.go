@@ -188,3 +188,34 @@ func TestNewTaskFromHomeRunsTheAgent(t *testing.T) {
 		t.Errorf("agent got %q", got)
 	}
 }
+
+func TestPreviewShowsWhatRunsAndScrolls(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddTask("one", "Limit loans", strings.Repeat("Long description. ", 80), ""); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Task("one", "limit-loans"))
+	m.Update(tea.WindowSizeMsg{Width: 400, Height: 12})
+	press(m, "v")
+	see(t, m, "PLAN WITH CLAUDE CODE")
+	see(t, m, "cd "+s.Root)
+	see(t, m, "Plan this task and do not change any code")
+	press(m, " ", " ", " ")
+	see(t, m, "Working here")
+	press(m, "pgup", "pgup", "pgup")
+	see(t, m, "COMMAND")
+	if _, err := os.Stat(filepath.Join(s.Root, "tasks", "one", "limit-loans", "AGENTS.md")); err == nil {
+		t.Error("preview wrote files")
+	}
+	press(m, "esc")
+	see(t, m, "> Plan ")
+	see(t, m, "v preview")
+}

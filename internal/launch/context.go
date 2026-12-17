@@ -137,9 +137,16 @@ func Context(s *store.Store, workspace string, task *store.Task) (string, error)
 - Save documents about the workspace in %s. Documents about one project go in its repository.
 - When I teach or correct something that will matter in other tasks, suggest it in one short sentence:
   %s learn "<sentence>" --scope workspace:%s --from %s
-  Other scopes: global, or project:<id> (%s). I approve it later.
-`, filepath.Join(s.ScopeDir(w.ID), "docs"), self(), w.ID, from, strings.Join(w.Projects, ", "))
+  Other scopes: global, or project:<id>%s. I approve it later.
+`, filepath.Join(s.ScopeDir(w.ID), "docs"), self(), w.ID, from, ids(w.Projects))
 	return b.String(), nil
+}
+
+func ids(projects []string) string {
+	if len(projects) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(projects, ", ") + ")"
 }
 
 func globalContext(s *store.Store) (string, error) {
