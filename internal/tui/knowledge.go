@@ -59,7 +59,7 @@ func inboxItems(s *store.Store) ([]Item, error) {
 // Learning asks where a suggested learning applies. The suggestion comes first.
 func Learning(id string) View {
 	return func(s *store.Store) (Screen, error) {
-		screen := Screen{Title: "LEARNING"}
+		screen := Screen{Title: "Learning"}
 		n, err := s.Notice(id)
 		if err != nil {
 			return screen, err
@@ -114,7 +114,7 @@ func Learning(id string) View {
 // ProjectNotice lets the person add a repository an agent found, or discard it.
 func ProjectNotice(id string) View {
 	return func(s *store.Store) (Screen, error) {
-		screen := Screen{Title: "SUGGESTED PROJECT"}
+		screen := Screen{Title: "Suggested project"}
 		n, err := s.Notice(id)
 		if err != nil {
 			return screen, err
@@ -141,7 +141,7 @@ func ProjectNotice(id string) View {
 // ImpactNotice lets the person act on a signaled impact, or discard it.
 func ImpactNotice(id string) View {
 	return func(s *store.Store) (Screen, error) {
-		screen := Screen{Title: "SIGNALED IMPACT"}
+		screen := Screen{Title: "Signaled impact"}
 		n, err := s.Notice(id)
 		if err != nil {
 			return screen, err

@@ -4,8 +4,9 @@
 package tui
 
 import (
-	"fmt"
+	"cmp"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/GuilhermeCaruso/rock-candy/internal/store"
@@ -21,7 +22,9 @@ type Screen struct {
 	Title    string
 	Subtitle string
 	Sections []Section
-	Actions  []Action
+	// Actions are the main ones, shown at the bottom. More are listed by ?.
+	Actions []Action
+	More    []Group
 	// Text, when set, is shown instead of sections and scrolls with the arrows.
 	// Enter runs Run.
 	Text string
@@ -32,6 +35,14 @@ type Section struct {
 	Title string
 	Empty string
 	Items []Item
+	// Side puts the section in the right column when the window is wide.
+	Side bool
+}
+
+// Group gathers related actions in the list of all keys.
+type Group struct {
+	Title   string
+	Actions []Action
 }
 
 type Item struct {
@@ -80,6 +91,8 @@ func Ask(f Form) Effect {
 		for i, label := range f.Fields {
 			in := textinput.New()
 			in.Prompt = label + ": "
+			in.PromptStyle = headStyle
+			in.Cursor.Style = keyStyle
 			in.ShowSuggestions = f.Complete != nil
 			if i < len(f.Values) {
 				in.SetValue(f.Values[i])
@@ -132,12 +145,14 @@ func execute(run func(io.Reader, io.Writer) error) tea.Cmd {
 
 type frame struct {
 	view   View
+	title  string // shown in the path at the top
 	cursor int
 	filter string // shows only the items that contain it
 }
 
 type Model struct {
 	searching     bool // typing a filter
+	keys          bool // showing every key of the screen
 	search        textinput.Model
 	store         *store.Store
 	stack         []frame
@@ -187,6 +202,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.searching {
 			return m, m.searchKey(msg)
+		}
+		if m.keys { // any key closes the list of keys
+			m.keys = false
+			if k := msg.String(); k == "?" || k == "esc" || k == "q" {
+				return m, nil
+			}
 		}
 		return m, m.screenKey(msg.String())
 	default:
@@ -238,6 +259,12 @@ func (m *Model) screenKey(key string) tea.Cmd {
 			m.search.SetValue(top.filter)
 			return m.search.Focus()
 		}
+	case "?":
+		m.keys = true
+	case "tab", "right":
+		m.jump(1)
+	case "shift+tab", "left":
+		m.jump(-1)
 	case "q":
 		return tea.Quit
 	case "esc":
@@ -270,11 +297,11 @@ func (m *Model) screenKey(key string) tea.Cmd {
 		if len(items) > 0 {
 			effect = items[top.cursor].Remove
 		}
-	default:
-		for _, a := range m.screen.Actions {
-			if a.Key == key {
-				effect = a.Do
-			}
+	}
+	// A key the selected item does not use goes to the screen's actions.
+	if effect == nil {
+		if a, ok := m.action(key); ok {
+			effect = a.Do
 		}
 	}
 	if effect == nil {
@@ -379,6 +406,7 @@ func (m *Model) refresh() {
 		m.err = err
 	}
 	m.screen = screen
+	top.title = screen.Title
 	limit := len(m.items())
 	if screen.Text != "" {
 		limit = len(m.textLines())
@@ -418,13 +446,18 @@ func Preview(title string, build func() (string, error), run Effect) Effect {
 }
 
 // sections applies the filter. Sections without items, used as text, stay.
+// Side sections come last, as they are drawn, so the arrows follow the eye.
 func (m *Model) sections() []Section {
+	all := slices.Clone(m.screen.Sections)
+	slices.SortStableFunc(all, func(a, b Section) int {
+		return cmp.Compare(boolInt(a.Side), boolInt(b.Side))
+	})
 	filter := strings.ToLower(m.stack[len(m.stack)-1].filter)
 	if filter == "" {
-		return m.screen.Sections
+		return all
 	}
 	var out []Section
-	for _, s := range m.screen.Sections {
+	for _, s := range all {
 		if len(s.Items) == 0 && s.Empty == "" {
 			out = append(out, s)
 			continue
@@ -436,7 +469,7 @@ func (m *Model) sections() []Section {
 			}
 		}
 		if len(items) > 0 {
-			out = append(out, Section{Title: s.Title, Items: items})
+			out = append(out, Section{Title: s.Title, Items: items, Side: s.Side})
 		}
 	}
 	if len(out) == 0 {
@@ -445,169 +478,49 @@ func (m *Model) sections() []Section {
 	return out
 }
 
+// action finds a screen action by its key, main or not.
+func (m *Model) action(key string) (Action, bool) {
+	all := m.screen.Actions
+	for _, g := range m.screen.More {
+		all = append(all, g.Actions...)
+	}
+	for _, a := range all {
+		if a.Key == key {
+			return a, true
+		}
+	}
+	return Action{}, false
+}
+
+// jump moves the cursor to the first item of the next or previous section.
+func (m *Model) jump(step int) {
+	var starts []int
+	n := 0
+	for _, s := range m.sections() {
+		if len(s.Items) > 0 {
+			starts = append(starts, n)
+		}
+		n += len(s.Items)
+	}
+	if len(starts) < 2 || m.screen.Text != "" {
+		return
+	}
+	top := &m.stack[len(m.stack)-1]
+	current := 0
+	for i, start := range starts {
+		if top.cursor >= start {
+			current = i
+		}
+	}
+	top.cursor = starts[(current+step+len(starts))%len(starts)]
+}
+
 func (m *Model) items() []Item {
 	var all []Item
 	for _, s := range m.sections() {
 		all = append(all, s.Items...)
 	}
 	return all
-}
-
-var (
-	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Light: "162", Dark: "212"})
-	headStyle  = lipgloss.NewStyle().Bold(true)
-	dimStyle   = lipgloss.NewStyle().Faint(true)
-	errStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
-)
-
-func (m *Model) View() string {
-	title := m.screen.Title
-	if m.screen.Subtitle != "" {
-		title += dimStyle.Render("  " + m.screen.Subtitle)
-	}
-	body, selected := m.list()
-	help := m.help()
-	text := m.screen.Text != "" && m.form == nil
-	if text {
-		body, selected = m.textLines(), m.stack[len(m.stack)-1].cursor
-		help = "enter run  ↑↓ space pgup scroll  esc back  q quit"
-	}
-	if m.form != nil {
-		title, body, selected = m.form.Title, nil, 0
-		for i, in := range m.inputs {
-			body = append(body, in.View())
-			if i == m.focused && m.suggesting() {
-				body = append(body, suggestionLines(in)...)
-			}
-		}
-		help = "enter confirm  esc cancel"
-		if m.suggesting() {
-			help = "tab complete  ↑↓ choose  enter confirm  esc cancel"
-		}
-	}
-	header := []string{titleStyle.Render(title), ""}
-	if top := m.stack[len(m.stack)-1]; m.form == nil && (m.searching || top.filter != "") {
-		line := dimStyle.Render("/ " + top.filter)
-		if m.searching {
-			line = m.search.View()
-		}
-		header = []string{titleStyle.Render(title), line, ""}
-	}
-	footer := []string{""}
-	for _, line := range wrap(help, m.width) {
-		footer = append(footer, dimStyle.Render(line))
-	}
-	if m.err != nil {
-		footer = append([]string{"", errStyle.Render(m.err.Error())}, footer...)
-	}
-	// Keep the selected line visible when the list is taller than the window.
-	if room := m.height - len(header) - len(footer); m.height > 0 && len(body) > max(room, 1) {
-		room = max(room, 1)
-		start := min(max(selected-room/2, 0), len(body)-room)
-		if text { // a text scrolls from its top line
-			start = min(selected, len(body)-room)
-		}
-		body = body[start : start+room]
-	}
-	lines := append(append(header, body...), footer...)
-	if m.width > 0 {
-		for i, line := range lines {
-			lines[i] = lipgloss.NewStyle().MaxWidth(m.width).Render(line)
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-// suggestionLines shows up to eight matches around the chosen one.
-func suggestionLines(in textinput.Model) []string {
-	all, current := in.MatchedSuggestions(), in.CurrentSuggestionIndex()
-	start := min(max(current-4, 0), max(len(all)-8, 0))
-	var lines []string
-	for i := start; i < min(start+8, len(all)); i++ {
-		if i == current {
-			lines = append(lines, "    > "+headStyle.Render(all[i]))
-		} else {
-			lines = append(lines, dimStyle.Render("      "+all[i]))
-		}
-	}
-	if len(all) > 8 {
-		lines = append(lines, dimStyle.Render(fmt.Sprintf("      %d of %d", current+1, len(all))))
-	}
-	return lines
-}
-
-// wrap breaks the shortcuts between keys, never inside one.
-func wrap(help string, width int) []string {
-	lines := []string{""}
-	for _, key := range strings.Split(help, "  ") {
-		last := &lines[len(lines)-1]
-		switch {
-		case *last == "":
-			*last = key
-		case width > 0 && lipgloss.Width(*last+"  "+key) > width:
-			lines = append(lines, key)
-		default:
-			*last += "  " + key
-		}
-	}
-	return lines
-}
-
-// list returns the body lines and the index of the selected one.
-func (m *Model) list() (lines []string, selected int) {
-	cursor := m.stack[len(m.stack)-1].cursor
-	n := 0
-	for i, s := range m.sections() {
-		if i > 0 {
-			lines = append(lines, "")
-		}
-		lines = append(lines, headStyle.Render(s.Title))
-		labels := 0
-		for _, item := range s.Items {
-			labels = max(labels, lipgloss.Width(item.Label))
-		}
-		if len(s.Items) == 0 && s.Empty != "" {
-			lines = append(lines, dimStyle.Render("  "+s.Empty))
-		}
-		for _, item := range s.Items {
-			mark, label := "  ", item.Label+strings.Repeat(" ", labels-lipgloss.Width(item.Label))
-			if n == cursor {
-				mark, label, selected = "> ", headStyle.Render(label), len(lines)
-			}
-			lines = append(lines, mark+label+"  "+dimStyle.Render(item.Detail))
-			n++
-		}
-	}
-	return lines, selected
-}
-
-func (m *Model) help() string {
-	var keys []string
-	if items := m.items(); len(items) > 0 {
-		item := items[m.stack[len(m.stack)-1].cursor]
-		if item.Enter != nil {
-			keys = append(keys, "enter open")
-		}
-		if item.Remove != nil {
-			keys = append(keys, "d remove")
-		}
-		if item.Preview != nil {
-			keys = append(keys, "v preview")
-		}
-	}
-	if m.searching {
-		return "type to filter  ↑↓ move  enter open  esc clear"
-	}
-	for _, a := range m.screen.Actions {
-		keys = append(keys, a.Key+" "+a.Label)
-	}
-	if len(m.items()) > 5 || m.stack[len(m.stack)-1].filter != "" {
-		keys = append(keys, "/ search")
-	}
-	if len(m.stack) > 1 {
-		keys = append(keys, "esc back")
-	}
-	return strings.Join(append(keys, "q quit"), "  ")
 }
 
 // terminalJob lends the real terminal to a function.
@@ -621,3 +534,10 @@ func (j *terminalJob) Run() error            { return j.run(j.in, j.out) }
 func (j *terminalJob) SetStdin(r io.Reader)  { j.in = r }
 func (j *terminalJob) SetStdout(w io.Writer) { j.out = w }
 func (j *terminalJob) SetStderr(io.Writer)   {}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}

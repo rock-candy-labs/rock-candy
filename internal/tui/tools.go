@@ -54,7 +54,7 @@ func Tool(workspace, id string) View {
 			}
 		}
 		return Screen{
-			Title:    strings.ToUpper(t.Name),
+			Title:    t.Name,
 			Subtitle: t.When,
 			Sections: []Section{
 				{Title: "Run", Empty: "Install Claude Code or Codex.", Items: run},

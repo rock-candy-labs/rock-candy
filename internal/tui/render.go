@@ -1,0 +1,473 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// Colors adapt to light and dark terminals.
+var (
+	accent    = lipgloss.AdaptiveColor{Light: "162", Dark: "212"}
+	soft      = lipgloss.AdaptiveColor{Light: "245", Dark: "243"}
+	line      = lipgloss.AdaptiveColor{Light: "250", Dark: "238"}
+	selection = lipgloss.AdaptiveColor{Light: "254", Dark: "236"}
+	green     = lipgloss.AdaptiveColor{Light: "28", Dark: "78"}
+	yellow    = lipgloss.AdaptiveColor{Light: "136", Dark: "221"}
+	orange    = lipgloss.AdaptiveColor{Light: "166", Dark: "209"}
+	red       = lipgloss.AdaptiveColor{Light: "160", Dark: "203"}
+
+	brandStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(accent).Padding(0, 1)
+	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	headStyle  = lipgloss.NewStyle().Bold(true)
+	dimStyle   = lipgloss.NewStyle().Foreground(soft)
+	keyStyle   = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	errStyle   = lipgloss.NewStyle().Foreground(red)
+)
+
+// state gives a detail its color and symbol, so the eye finds what needs work.
+func state(text string) (lipgloss.TerminalColor, string) {
+	switch {
+	case text == "new":
+		return accent, "● "
+	case text == "current", text == "pushed", text == "analysis ready":
+		return green, "✓ "
+	case text == "in progress", text == "uncommitted changes", text == "started",
+		text == "planned", text == "analyzing", text == "committed":
+		return yellow, "● "
+	case strings.Contains(text, "outdated"), strings.Contains(text, "not pushed"),
+		strings.Contains(text, "behind"):
+		return orange, "▲ "
+	case text == "not built", text == "not analyzed", text == "no changes":
+		return soft, "○ "
+	}
+	return nil, ""
+}
+
+const wideLayout = 100 // from this width, side sections get their own column
+
+func (m *Model) View() string {
+	width := m.width
+	if width <= 0 {
+		width = 120
+	}
+	header := m.header(width)
+	footer := m.footer(width)
+	room := 0
+	if m.height > 0 {
+		room = max(m.height-len(header)-len(footer), 1)
+	}
+	var body []string
+	switch {
+	case m.form != nil:
+		body = m.formView(width)
+	case m.keys:
+		body = m.keysView(width)
+	case m.screen.Text != "":
+		body = m.textLines()
+		if room > 0 && len(body) > room {
+			start := min(m.stack[len(m.stack)-1].cursor, len(body)-room)
+			body = body[start : start+room]
+		}
+	default:
+		body = m.panels(width, room)
+	}
+	if room > 0 && len(body) > room {
+		body = body[:room]
+	}
+	if room > 0 { // the keys stay at the bottom of the window
+		for len(body) < room {
+			body = append(body, "")
+		}
+	}
+	lines := append(append(header, body...), footer...)
+	for i, l := range lines {
+		lines[i] = ansi.Truncate(l, width, "")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// header shows where the person is: every screen opened, from the first.
+func (m *Model) header(width int) []string {
+	var crumbs []string
+	for i, f := range m.stack {
+		if i == len(m.stack)-1 {
+			crumbs = append(crumbs, titleStyle.Render(f.title))
+		} else {
+			crumbs = append(crumbs, dimStyle.Render(f.title))
+		}
+	}
+	path := strings.Join(crumbs, dimStyle.Render(" › "))
+	lines := []string{brandStyle.Render("◆ rock candy") + "  " + path}
+	sub := m.screen.Subtitle
+	if m.form != nil {
+		sub = ""
+	}
+	if sub != "" {
+		lines = append(lines, dimStyle.Render(ansi.Truncate(sub, width, "…")))
+	}
+	top := m.stack[len(m.stack)-1]
+	if m.form == nil && (m.searching || top.filter != "") {
+		search := dimStyle.Render("/ " + top.filter)
+		if m.searching {
+			search = m.search.View()
+		}
+		lines = append(lines, search)
+	}
+	return append(lines, "")
+}
+
+func (m *Model) footer(width int) []string {
+	var lines []string
+	if m.err != nil {
+		for _, l := range strings.Split(lipgloss.NewStyle().Width(width).Render(m.err.Error()), "\n") {
+			lines = append(lines, errStyle.Render(strings.TrimRight(l, " ")))
+		}
+	}
+	return append(append(lines, ""), keyBar(m.shortcuts(), width)...)
+}
+
+// shortcuts are the few keys worth seeing all the time. ? lists the rest.
+func (m *Model) shortcuts() [][2]string {
+	switch {
+	case m.form != nil && len(m.inputs) == 0:
+		return [][2]string{{"enter", "yes"}, {"esc", "no"}}
+	case m.form != nil && m.suggesting():
+		return [][2]string{{"tab", "complete"}, {"↑↓", "choose"}, {"enter", "confirm"}, {"esc", "cancel"}}
+	case m.form != nil:
+		return [][2]string{{"enter", "confirm"}, {"tab", "next field"}, {"esc", "cancel"}}
+	case m.keys:
+		return [][2]string{{"any key", "close"}}
+	case m.searching:
+		return [][2]string{{"type", "to filter"}, {"↑↓", "move"}, {"enter", "open"}, {"esc", "clear"}}
+	case m.screen.Text != "":
+		return [][2]string{{"enter", "run"}, {"↑↓ space", "scroll"}, {"esc", "back"}}
+	}
+	var keys [][2]string
+	if items := m.items(); len(items) > 0 {
+		item := items[m.stack[len(m.stack)-1].cursor]
+		if item.Enter != nil {
+			keys = append(keys, [2]string{"enter", "open"})
+		}
+		if item.Preview != nil {
+			keys = append(keys, [2]string{"v", "preview"})
+		}
+	}
+	for _, a := range m.screen.Actions {
+		keys = append(keys, [2]string{a.Key, a.Label})
+	}
+	keys = append(keys, [2]string{"?", "all keys"})
+	if len(m.stack) > 1 {
+		return append(keys, [2]string{"esc", "back"})
+	}
+	return append(keys, [2]string{"q", "quit"})
+}
+
+// keyBar lays the keys out on as few lines as fit, never breaking one.
+func keyBar(keys [][2]string, width int) []string {
+	lines := []string{""}
+	for _, k := range keys {
+		cell := keyStyle.Render(k[0]) + " " + dimStyle.Render(k[1])
+		last := &lines[len(lines)-1]
+		switch {
+		case *last == "":
+			*last = cell
+		case lipgloss.Width(*last)+3+lipgloss.Width(cell) > width:
+			lines = append(lines, cell)
+		default:
+			*last += "   " + cell
+		}
+	}
+	return lines
+}
+
+// panels draws the sections as boxes, in one or two columns, and scrolls
+// each column so that the selected line stays visible.
+func (m *Model) panels(width, room int) []string {
+	sections := m.sections()
+	side, main := false, false
+	for _, s := range sections {
+		side, main = side || s.Side, main || !s.Side
+	}
+	wide := width >= wideLayout && side && main
+	leftWidth := width
+	if wide {
+		leftWidth = width * 3 / 5
+	}
+	cursor := m.stack[len(m.stack)-1].cursor
+	var left, right []string
+	leftSel, rightSel := -1, -1
+	n := 0
+	for _, s := range sections {
+		column, sel, w := &left, &leftSel, leftWidth
+		if wide && s.Side {
+			column, sel, w = &right, &rightSel, width-leftWidth-1
+		}
+		lines, selected := section(s, w, cursor-n)
+		if selected >= 0 {
+			*sel = len(*column) + selected
+		}
+		*column = append(*column, lines...)
+		n += len(s.Items)
+	}
+	left = fit(left, leftSel, room)
+	if !wide {
+		return left
+	}
+	right = fit(right, rightSel, room)
+	var out []string
+	for i := range max(len(left), len(right)) {
+		l, r := "", ""
+		if i < len(left) {
+			l = left[i]
+		}
+		if i < len(right) {
+			r = right[i]
+		}
+		out = append(out, l+strings.Repeat(" ", max(leftWidth-lipgloss.Width(l), 0))+" "+r)
+	}
+	return out
+}
+
+// fit cuts a column to the room, around the selected line.
+func fit(lines []string, selected, room int) []string {
+	if room <= 0 || len(lines) <= room {
+		return lines
+	}
+	start := 0
+	if selected >= 0 {
+		start = min(max(selected-room/2, 0), len(lines)-room)
+	}
+	return lines[start : start+room]
+}
+
+// section draws one section. cursor is the selected item's index in it, if
+// it is there. A section without items or empty text is plain text.
+func section(s Section, width, cursor int) (lines []string, selected int) {
+	selected = -1
+	if len(s.Items) == 0 && s.Empty == "" {
+		for _, l := range strings.Split(lipgloss.NewStyle().Width(width).Render(s.Title), "\n") {
+			lines = append(lines, strings.TrimRight(l, " "))
+		}
+		return append(lines, ""), -1
+	}
+	inner := width - 4
+	var rows []string
+	if len(s.Items) == 0 {
+		rows = append(rows, "  "+dimStyle.Italic(true).Render(ansi.Truncate(s.Empty, inner-2, "…")))
+	}
+	labels, details := 0, false
+	for _, item := range s.Items {
+		labels = max(labels, lipgloss.Width(item.Label))
+		details = details || item.Detail != ""
+	}
+	if details {
+		labels = min(labels, (inner-2)*11/20)
+	}
+	for i, item := range s.Items {
+		if i == cursor {
+			selected = len(rows) + 1 // after the top border
+		}
+		rows = append(rows, row(item, inner, labels, i == cursor))
+	}
+	return box(s.Title, len(s.Items), rows, width, selected >= 0), selected
+}
+
+func row(item Item, inner, labels int, selected bool) string {
+	paint := func(st lipgloss.Style, text string) string {
+		if selected {
+			st = st.Background(selection)
+		}
+		return st.Render(text)
+	}
+	mark := paint(lipgloss.NewStyle(), "  ")
+	label := lipgloss.NewStyle()
+	if selected {
+		mark = paint(lipgloss.NewStyle().Foreground(accent), "▌ ")
+		label = label.Bold(true)
+	}
+	text := ansi.Truncate(item.Label, labels, "…")
+	out := mark + paint(label, text+strings.Repeat(" ", labels-lipgloss.Width(text)))
+	if room := inner - 2 - labels - 2; item.Detail != "" && room > 0 {
+		out += paint(lipgloss.NewStyle(), "  ") + detail(item.Detail, room, paint)
+	}
+	return out + paint(lipgloss.NewStyle(), strings.Repeat(" ", max(inner-lipgloss.Width(out), 0)))
+}
+
+// detail colors the states in a detail such as "auth · in progress · 2h ago".
+func detail(text string, room int, paint func(lipgloss.Style, string) string) string {
+	var parts []string
+	used := 0
+	for _, part := range strings.Split(text, " · ") {
+		color, symbol := state(part)
+		st := dimStyle
+		if color != nil {
+			st = lipgloss.NewStyle().Foreground(color)
+		}
+		part = symbol + part
+		gap := 0
+		if len(parts) > 0 {
+			gap = 3
+		}
+		if used+gap >= room {
+			break
+		}
+		part = ansi.Truncate(part, room-used-gap, "…")
+		if gap > 0 {
+			parts = append(parts, paint(dimStyle, " · "))
+		}
+		parts = append(parts, paint(st, part))
+		used += gap + lipgloss.Width(part)
+	}
+	return strings.Join(parts, "")
+}
+
+// box draws rows inside a rounded border with the title on the top edge.
+func box(title string, count int, rows []string, width int, active bool) []string {
+	border := lipgloss.NewStyle().Foreground(line)
+	name := headStyle
+	if active {
+		border, name = border.Foreground(accent), titleStyle
+	}
+	inner := width - 4
+	top := border.Render("╭" + strings.Repeat("─", width-2) + "╮")
+	if title != "" {
+		label := name.Render(ansi.Truncate(title, max(inner-8, 1), "…"))
+		if count > 0 {
+			label += dimStyle.Render(fmt.Sprintf(" · %d", count))
+		}
+		top = border.Render("╭─ ") + label + " " + border.Render(strings.Repeat("─", max(width-lipgloss.Width(label)-5, 0))+"╮")
+	}
+	lines := []string{top}
+	for _, r := range rows {
+		r = ansi.Truncate(r, inner, "…")
+		lines = append(lines, border.Render("│ ")+r+strings.Repeat(" ", max(inner-lipgloss.Width(r), 0))+border.Render(" │"))
+	}
+	return append(lines, border.Render("╰"+strings.Repeat("─", width-2)+"╯"))
+}
+
+func (m *Model) formView(width int) []string {
+	var lines []string
+	for _, l := range strings.Split(lipgloss.NewStyle().Width(width).Render(m.form.Title), "\n") {
+		lines = append(lines, headStyle.Render(strings.TrimRight(l, " ")))
+	}
+	if len(m.inputs) == 0 {
+		return lines
+	}
+	var rows []string
+	for i, in := range m.inputs {
+		if i > 0 {
+			rows = append(rows, "")
+		}
+		rows = append(rows, in.View())
+		if i == m.focused && m.suggesting() {
+			rows = append(rows, suggestionLines(in)...)
+		}
+	}
+	return append(append(lines, ""), box("", 0, rows, min(width, 100), true)...)
+}
+
+// keysView lists every key of the screen, by group.
+func (m *Model) keysView(width int) []string {
+	type group struct {
+		title string
+		keys  [][2]string
+	}
+	var groups []group
+	var item [][2]string
+	if items := m.items(); len(items) > 0 {
+		selected := items[m.stack[len(m.stack)-1].cursor]
+		if selected.Enter != nil {
+			item = append(item, [2]string{"enter", "open"})
+		}
+		if selected.Preview != nil {
+			item = append(item, [2]string{"v", "preview"})
+		}
+		if selected.Remove != nil {
+			item = append(item, [2]string{"d", "remove"})
+		}
+	}
+	if len(item) > 0 {
+		groups = append(groups, group{"Selected item", item})
+	}
+	var main [][2]string
+	for _, a := range m.screen.Actions {
+		main = append(main, [2]string{a.Key, a.Label})
+	}
+	if len(main) > 0 {
+		groups = append(groups, group{"Main", main})
+	}
+	for _, g := range m.screen.More {
+		var keys [][2]string
+		for _, a := range g.Actions {
+			keys = append(keys, [2]string{a.Key, a.Label})
+		}
+		groups = append(groups, group{g.Title, keys})
+	}
+	groups = append(groups, group{"Move", [][2]string{
+		{"↑↓ j k", "move"}, {"tab ←→", "next or previous panel"}, {"/", "search"}, {"esc", "back"}, {"q", "quit"},
+	}})
+	// Each group is a block; the blocks fill two columns when there is room.
+	var blocks [][]string
+	for _, g := range groups {
+		block := []string{headStyle.Render(g.title)}
+		for _, k := range g.keys {
+			block = append(block, keyStyle.Render(fmt.Sprintf("%-7s", k[0]))+" "+k[1])
+		}
+		blocks = append(blocks, append(block, ""))
+	}
+	columns := 1
+	if width >= 80 {
+		columns = 2
+	}
+	w := min(width, 40*columns+4)
+	cols := make([][]string, columns)
+	for _, b := range blocks {
+		shortest := 0
+		for i := range cols {
+			if len(cols[i]) < len(cols[shortest]) {
+				shortest = i
+			}
+		}
+		cols[shortest] = append(cols[shortest], b...)
+	}
+	var rows []string
+	for i := range max(len(cols[0]), len(cols[columns-1])) - 1 {
+		r := ""
+		for _, c := range cols {
+			cell := ""
+			if i < len(c) {
+				cell = c[i]
+			}
+			r += cell + strings.Repeat(" ", max(40-lipgloss.Width(cell), 0))
+		}
+		rows = append(rows, strings.TrimRight(r, " "))
+	}
+	pad := strings.Repeat(" ", (width-w)/2)
+	lines := box("All keys", 0, rows, w, true)
+	for i := range lines {
+		lines[i] = pad + lines[i]
+	}
+	return lines
+}
+
+// suggestionLines shows up to eight matches around the chosen one.
+func suggestionLines(in textinput.Model) []string {
+	all, current := in.MatchedSuggestions(), in.CurrentSuggestionIndex()
+	start := min(max(current-4, 0), max(len(all)-8, 0))
+	var lines []string
+	for i := start; i < min(start+8, len(all)); i++ {
+		if i == current {
+			lines = append(lines, "  "+keyStyle.Render("▌ ")+headStyle.Render(all[i]))
+		} else {
+			lines = append(lines, dimStyle.Render("    "+all[i]))
+		}
+	}
+	if len(all) > 8 {
+		lines = append(lines, dimStyle.Render(fmt.Sprintf("    %d of %d", current+1, len(all))))
+	}
+	return lines
+}

@@ -49,8 +49,9 @@ func TestBuildWorkspaceFromTheInterface(t *testing.T) {
 	press(m, "n", "Team q", "enter", "enter")
 	see(t, m, "Team q")
 
-	press(m, "enter", "p", "enter", "esc") // open workspace, pick the project, leave the picker
-	see(t, m, "TEAM Q")
+	m.Update(tea.WindowSizeMsg{Width: 200}) // room for the whole path
+	press(m, "enter", "p", "enter", "esc")  // open workspace, pick the project, leave the picker
+	see(t, m, "Team q")
 	see(t, m, dir)
 
 	press(m, "enter") // open project
@@ -84,7 +85,7 @@ func TestSelectedLineStaysVisible(t *testing.T) {
 	for range 19 {
 		press(m, "down")
 	}
-	see(t, m, "> ws t")
+	see(t, m, "▌ ws t")
 	see(t, m, "q quit")
 	if n := strings.Count(m.View(), "\n") + 1; n > 10 {
 		t.Errorf("view has %d lines", n)
@@ -98,7 +99,7 @@ func TestTaskAndInbox(t *testing.T) {
 	}
 	m := New(s, Home)
 	press(m, "enter", "n", "Limit loans", "enter", "Up to 3 per user", "enter", "enter") // creating opens the task
-	see(t, m, "LIMIT LOANS")
+	see(t, m, "Limit loans")
 	see(t, m, "Up to 3 per user")
 	press(m, "esc")
 	see(t, m, "Limit loans")
@@ -130,7 +131,8 @@ func TestRenameArchiveReopenAndDelete(t *testing.T) {
 	press(m, "down", "d", "enter") // refused: there is an open task
 	see(t, m, "archive them first")
 	press(m, "esc", "enter", "c", " two", "enter", "enter") // the form starts filled
-	see(t, m, "ONE TWO  first")
+	see(t, m, "One two")
+	see(t, m, "first")
 
 	task, _ := s.Task("one", "limit-loans")
 	if _, err := s.ArchiveTask(task); err != nil {
@@ -166,8 +168,8 @@ func TestNewTaskFromHomeRunsTheAgent(t *testing.T) {
 	}
 	m := New(s, Home)
 	press(m, "c", "down", "enter", "Only text", "enter", "enter", "enter")
-	see(t, m, "ONLY TEXT")
-	see(t, m, "> Plan ")
+	see(t, m, "Only text")
+	see(t, m, "▌ Plan ")
 	see(t, m, "Plan and execute")
 
 	task, err := s.Task("two", "only-text")
@@ -205,7 +207,7 @@ func TestPreviewShowsWhatRunsAndScrolls(t *testing.T) {
 	m := New(s, Task("one", "limit-loans"))
 	m.Update(tea.WindowSizeMsg{Width: 400, Height: 12})
 	press(m, "v")
-	see(t, m, "PLAN WITH CLAUDE CODE")
+	see(t, m, "Plan with Claude Code")
 	see(t, m, "cd "+s.Root)
 	see(t, m, "Plan this task and do not change any code")
 	press(m, " ", " ", " ")
@@ -216,7 +218,7 @@ func TestPreviewShowsWhatRunsAndScrolls(t *testing.T) {
 		t.Error("preview wrote files")
 	}
 	press(m, "esc")
-	see(t, m, "> Plan ")
+	see(t, m, "▌ Plan ")
 	see(t, m, "v preview")
 }
 
@@ -349,7 +351,7 @@ func TestSearchFiltersAnyList(t *testing.T) {
 	press(m, "esc")
 	see(t, m, "auth")
 	press(m, "esc") // without a filter, esc goes back
-	see(t, m, "ONE")
+	see(t, m, "One")
 }
 
 func TestHomeListsRecentTasksAndKeepsRegistriesApart(t *testing.T) {
@@ -368,12 +370,12 @@ func TestHomeListsRecentTasksAndKeepsRegistriesApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := New(s, Home)
-	see(t, m, "one · new · just now")
+	see(t, m, "one · ● new · just now")
 	see(t, m, "Projects      1 project")
 	if strings.Contains(m.View(), repo) {
 		t.Error("the home screen lists the projects")
 	}
 	press(m, "down", "down", "enter")
-	see(t, m, "PROJECTS")
+	see(t, m, "Projects")
 	see(t, m, "auth  in no workspace")
 }

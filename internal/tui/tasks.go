@@ -60,7 +60,7 @@ func pickWorkspace(workspaces []store.Workspace, use func(id string) Effect) Eff
 		}})
 	}
 	return Open(func(*store.Store) (Screen, error) {
-		return Screen{Title: "CHOOSE A WORKSPACE", Sections: []Section{{Title: "Workspaces", Empty: "None yet. Create one on the home screen.", Items: items}}}, nil
+		return Screen{Title: "Choose a workspace", Sections: []Section{{Title: "Workspaces", Empty: "None yet. Create one on the home screen.", Items: items}}}, nil
 	})
 }
 
@@ -77,7 +77,7 @@ func Task(workspace, id string) View {
 			return Screen{Title: id}, err
 		}
 		status := s.Status(t)
-		screen := Screen{Title: strings.ToUpper(t.Title), Subtitle: strings.TrimPrefix(t.Source+" · ", " · ") + status.State}
+		screen := Screen{Title: t.Title, Subtitle: strings.TrimPrefix(t.Source+" · ", " · ") + status.State}
 		states := map[string]string{}
 		for _, p := range status.Projects {
 			states[p.ID] = p.State
@@ -116,7 +116,7 @@ func Task(workspace, id string) View {
 		}
 		item := func(label, detail string, mode launch.Mode) Item {
 			return Item{Label: label, Detail: detail, Enter: open(mode), Preview: agentEffect(func(a launch.Agent) Effect {
-				return Preview(strings.ToUpper(label)+" WITH "+strings.ToUpper(a.Name),
+				return Preview(label+" with "+a.Name,
 					func() (string, error) { return launch.TaskPreview(s, t, a, mode) }, open(mode))
 			})}
 		}
@@ -137,14 +137,16 @@ func Task(workspace, id string) View {
 			run = append(run, Item{Label: "Read or edit the plan", Detail: plan, Enter: editFile(plan)})
 		}
 		screen.Sections = append(screen.Sections, Section{Title: "Run", Items: run})
-		screen.Sections = append(screen.Sections, Section{Title: "Projects", Empty: "None yet. Press p to add the ones this task changes.", Items: projects})
+		screen.Sections = append(screen.Sections, Section{Title: "Projects", Side: true, Empty: "None yet. Press p to add the ones this task changes.", Items: projects})
 		if len(affected) > 0 {
-			screen.Sections = append(screen.Sections, Section{Title: "Possible impact", Items: affected})
+			screen.Sections = append(screen.Sections, Section{Title: "Possible impact", Side: true, Items: affected})
 		}
 		screen.Actions = []Action{
 			{"a", "agent", open(launch.Mode{})},
 			{"p", "add project", Open(PickTaskProject(workspace, id))},
-			{"c", "edit", Ask(Form{
+		}
+		screen.More = []Group{{"Task", []Action{
+			{"c", "edit title and description", Ask(Form{
 				Title:  "Edit task (the branch name stays the same)",
 				Fields: []string{"Title", "Description", "Card or document"},
 				Values: []string{t.Title, t.Description, t.Source},
@@ -164,7 +166,7 @@ func Task(workspace, id string) View {
 				},
 				Done: Back,
 			})},
-		}
+		}}}
 		return screen, nil
 	}
 }
@@ -172,7 +174,7 @@ func Task(workspace, id string) View {
 // ArchivedTasks lists the archived tasks, to reopen one.
 func ArchivedTasks(workspace string) View {
 	return func(s *store.Store) (Screen, error) {
-		screen := Screen{Title: "ARCHIVED TASKS", Subtitle: workspace}
+		screen := Screen{Title: "Archived tasks", Subtitle: workspace}
 		tasks, err := s.ArchivedTasks(workspace)
 		var items []Item
 		for _, t := range tasks {
@@ -190,7 +192,7 @@ func ArchivedTasks(workspace string) View {
 // PickTaskProject lists the workspace's projects that the task does not change yet.
 func PickTaskProject(workspace, id string) View {
 	return func(s *store.Store) (Screen, error) {
-		screen := Screen{Title: "ADD PROJECT TO THE TASK"}
+		screen := Screen{Title: "Add project to the task"}
 		t, err := s.Task(workspace, id)
 		if err != nil {
 			return screen, err
@@ -219,7 +221,7 @@ func PickTaskProject(workspace, id string) View {
 // Impact lets the person analyze, signal or ignore a possible impact.
 func Impact(workspace, id string, i store.Impact) View {
 	return func(s *store.Store) (Screen, error) {
-		screen := Screen{Title: "POSSIBLE IMPACT", Subtitle: i.Project.Name + " in " + i.Workspace.Name}
+		screen := Screen{Title: "Possible impact", Subtitle: i.Project.Name + " in " + i.Workspace.Name}
 		t, err := s.Task(workspace, id)
 		if err != nil {
 			return screen, err
@@ -276,7 +278,7 @@ func agentEffect(open func(launch.Agent) Effect) Effect {
 					return open(a)(m)
 				}})
 			}
-			return Screen{Title: "AGENT", Sections: []Section{{Title: "Open with", Empty: "Install Claude Code or Codex.", Items: items}}}, nil
+			return Screen{Title: "Agent", Sections: []Section{{Title: "Open with", Empty: "Install Claude Code or Codex.", Items: items}}}, nil
 		})(m)
 	}
 }
@@ -284,7 +286,7 @@ func agentEffect(open func(launch.Agent) Effect) Effect {
 // workspacePreview shows what the agent key opens.
 func workspacePreview(s *store.Store, id string) Effect {
 	return agentEffect(func(a launch.Agent) Effect {
-		return Preview("AGENT WITH "+strings.ToUpper(a.Name), func() (string, error) {
+		return Preview("Agent with "+a.Name, func() (string, error) {
 			return launch.WorkspacePreview(s, id, a)
 		}, workspaceAgent(s, id)(a))
 	})

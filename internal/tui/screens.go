@@ -12,7 +12,7 @@ import (
 )
 
 func Home(s *store.Store) (Screen, error) {
-	screen := Screen{Title: "ROCK CANDY", Subtitle: "global"}
+	screen := Screen{Title: "Home", Subtitle: "everything at a glance"}
 	workspaces, err := s.Workspaces()
 	if err != nil {
 		return screen, err
@@ -43,18 +43,21 @@ func Home(s *store.Store) (Screen, error) {
 		screen.Sections = append(screen.Sections, Section{Title: "Needs you", Items: inbox})
 	}
 	if len(tasks) > 0 {
-		screen.Sections = append(screen.Sections, Section{Title: "Open tasks, most recent first", Items: tasks})
+		screen.Sections = append(screen.Sections, Section{Title: "Open tasks", Items: tasks})
+	}
+	if len(tasks) == 0 && len(inbox) == 0 {
+		screen.Sections = append(screen.Sections, Section{Title: "Open tasks", Empty: "None open. Press c to start one."})
 	}
 	screen.Sections = append(screen.Sections,
-		Section{Title: "Workspaces", Empty: "None yet. Press n to create one.", Items: wItems},
-		Section{Title: "Registered", Items: []Item{
+		Section{Title: "Workspaces", Side: true, Empty: "None yet. Press n to create one.", Items: wItems},
+		Section{Title: "Registered", Side: true, Items: []Item{
 			{Label: "Projects", Detail: count(len(projects), "project"), Enter: Open(Projects)},
 			{Label: "Global tools", Detail: count(len(tools), "tool"), Enter: Open(GlobalTools)},
 		}},
 	)
 	screen.Actions = []Action{
+		{"c", "new task", pickWorkspace(workspaces, func(id string) Effect { return newTask(s, id) })},
 		{"a", "agent", agentEffect(workspaceAgent(s, ""))},
-		{"v", "preview agent", workspacePreview(s, "")},
 		{"n", "new workspace", Ask(Form{
 			Title:  "New workspace",
 			Fields: []string{"Name", "Description (optional)"},
@@ -63,20 +66,28 @@ func Home(s *store.Store) (Screen, error) {
 				return err
 			},
 		})},
-		{"c", "new task", pickWorkspace(workspaces, func(id string) Effect { return newTask(s, id) })},
-		{"p", "register project", registerProject(s)},
-		{"t", "add tool", Open(NewTool(""))},
-		{"e", "edit instructions", editInstructions(s, "")},
-		{"o", "docs folders", docsForm(s, "")},
-		{"i", "import workspace", importWorkspace(s)},
-		{"s", "sync", syncEffect(s)},
+	}
+	screen.More = []Group{
+		{"Agent", []Action{
+			{"v", "preview agent context", workspacePreview(s, "")},
+			{"e", "edit global instructions", editInstructions(s, "")},
+		}},
+		{"Register", []Action{
+			{"p", "register project", registerProject(s)},
+			{"t", "add global tool", Open(NewTool(""))},
+			{"o", "documentation folders", docsForm(s, "")},
+		}},
+		{"Share", []Action{
+			{"i", "import a workspace", importWorkspace(s)},
+			{"s", "sync with git", syncEffect(s)},
+		}},
 	}
 	return screen, nil
 }
 
 // Projects lists every registered project.
 func Projects(s *store.Store) (Screen, error) {
-	screen := Screen{Title: "PROJECTS", Subtitle: "global"}
+	screen := Screen{Title: "Projects", Subtitle: "global"}
 	projects, err := s.Projects()
 	if err != nil {
 		return screen, err
@@ -101,7 +112,7 @@ func Projects(s *store.Store) (Screen, error) {
 
 // GlobalTools lists the tools available in every workspace.
 func GlobalTools(s *store.Store) (Screen, error) {
-	screen := Screen{Title: "GLOBAL TOOLS", Subtitle: "available in every workspace"}
+	screen := Screen{Title: "Global tools", Subtitle: "available in every workspace"}
 	tools, err := toolItems(s, "")
 	screen.Sections = []Section{{Title: "Tools", Empty: "None yet. Press t to add one.", Items: tools}}
 	screen.Actions = []Action{{"t", "add tool", Open(NewTool(""))}}
@@ -153,7 +164,7 @@ func Workspace(id string) View {
 		if err != nil {
 			return Screen{Title: id}, err
 		}
-		screen := Screen{Title: strings.ToUpper(w.Name), Subtitle: w.Description}
+		screen := Screen{Title: w.Name, Subtitle: w.Description}
 		tasks, err := taskItems(s, id)
 		if err != nil {
 			return screen, err
@@ -198,15 +209,19 @@ func Workspace(id string) View {
 		}
 		screen.Sections = []Section{
 			{Title: "Tasks", Empty: "None open. Press n to create one.", Items: tasks},
-			{Title: "Projects", Empty: "None yet. Press p to add one.", Items: projects},
-			{Title: "Knowledge", Items: knowledge},
-			{Title: "Tools", Empty: "None yet. Press t to add one.", Items: tools},
-			{Title: "Documents and links", Empty: "None yet. Press l to add one.", Items: links},
+			{Title: "Projects", Side: true, Empty: "None yet. Press p to add one.", Items: projects},
+			{Title: "Knowledge", Side: true, Items: knowledge},
+			{Title: "Tools", Side: true, Empty: "None yet. Press t to add one.", Items: tools},
+			{Title: "Documents and links", Side: true, Empty: "None yet. Press l to add one.", Items: links},
 		}
 		screen.Actions = []Action{
-			{"a", "agent", agentEffect(workspaceAgent(s, id))},
-			{"v", "preview agent", workspacePreview(s, id)},
 			{"n", "new task", newTask(s, id)},
+			{"a", "agent", agentEffect(workspaceAgent(s, id))},
+		}
+		screen.More = []Group{{"Agent", []Action{
+			{"v", "preview agent context", workspacePreview(s, id)},
+			{"e", "edit instructions", editInstructions(s, id)},
+		}}, {"Add", []Action{
 			{"p", "add project", Open(PickProject(id))},
 			{"l", "add link", Ask(Form{
 				Title:    "Add a link or document",
@@ -215,17 +230,17 @@ func Workspace(id string) View {
 				Submit:   func(v []string, _ io.Reader, _ io.Writer) error { return s.AddLink(id, v[1], v[0]) },
 			})},
 			{"t", "add tool", Open(NewTool(id))},
-			{"e", "edit instructions", editInstructions(s, id)},
-			{"o", "docs folders", docsForm(s, id)},
+			{"o", "documentation folders", docsForm(s, id)},
+		}}, {"Workspace", []Action{
+			{"h", "archived tasks", Open(ArchivedTasks(id))},
+			{"f", "fetch projects", fetchEffect(s, w.Projects)},
 			{"c", "rename", Ask(Form{
 				Title:  "Rename workspace (its id stays " + id + ")",
 				Fields: []string{"Name", "Description"},
 				Values: []string{w.Name, w.Description},
 				Submit: func(v []string, _ io.Reader, _ io.Writer) error { return s.RenameWorkspace(id, v[0], v[1]) },
 			})},
-			{"h", "archived tasks", Open(ArchivedTasks(id))},
-			{"f", "fetch projects", fetchEffect(s, w.Projects)},
-			{"x", "export", Ask(Form{
+			{"x", "export to share", Ask(Form{
 				Title:    "Export to share (with documents, links, tools, tasks and knowledge)",
 				Fields:   []string{"Save to (empty: ~/" + w.ID + ".zip)"},
 				Terminal: always,
@@ -242,7 +257,7 @@ func Workspace(id string) View {
 					return nil
 				},
 			})},
-		}
+		}}}
 		return screen, nil
 	}
 }
@@ -250,7 +265,7 @@ func Workspace(id string) View {
 // PickProject lists the projects that are not in the workspace yet.
 func PickProject(workspaceID string) View {
 	return func(s *store.Store) (Screen, error) {
-		screen := Screen{Title: "ADD PROJECT"}
+		screen := Screen{Title: "Add project"}
 		w, err := s.Workspace(workspaceID)
 		if err != nil {
 			return screen, err
@@ -286,13 +301,13 @@ func Project(id string) View {
 			items = append(items, Item{Label: w.Name, Detail: w.Description, Enter: Open(Workspace(w.ID))})
 		}
 		return Screen{
-			Title:    strings.ToUpper(p.Name),
+			Title:    p.Name,
 			Subtitle: place(p) + "  " + cmp.Or(p.Remote, "no remote"),
 			Sections: []Section{
 				{Title: "Knowledge", Items: knowledgeItems(s, store.ProjectScope(id), "Knowledge base")},
 				{Title: "Documentation in the repository", Empty: "None found. Press o on the home or workspace screen to add folder names.", Items: docItems(s, p)},
-				{Title: "Used in", Empty: "No workspace.", Items: items},
-				{Title: "Worktree setup", Items: []Item{{
+				{Title: "Used in", Side: true, Empty: "No workspace.", Items: items},
+				{Title: "Worktree setup", Side: true, Items: []Item{{
 					Label: cmp.Or(p.Setup, "None"), Detail: "runs in each new worktree",
 					Enter: Ask(Form{
 						Title:  `Setup command, such as: cp "$ROCK_CANDY_SOURCE/.env" . (empty removes it)`,
