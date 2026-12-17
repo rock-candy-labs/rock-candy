@@ -37,7 +37,8 @@ func newTask(s *store.Store, workspace string) Effect {
 	id := ""
 	return Ask(Form{
 		Title:  "New task in " + workspace,
-		Fields: []string{"Title", "Description, in your words (optional)", "Card or document (optional)"},
+		Fields: []string{"Title", "Description: what to do, in your words (optional)", "Card or document (optional)"},
+		Long:   []int{1},
 		Submit: func(v []string, _ io.Reader, _ io.Writer) error {
 			t, err := s.AddTask(workspace, v[0], v[1], v[2])
 			id = t.ID
@@ -148,7 +149,8 @@ func Task(workspace, id string) View {
 		screen.More = []Group{{"Task", []Action{
 			{"c", "edit title and description", Ask(Form{
 				Title:  "Edit task (the branch name stays the same)",
-				Fields: []string{"Title", "Description", "Card or document"},
+				Fields: []string{"Title", "Description: what to do, in your words", "Card or document"},
+				Long:   []int{1},
 				Values: []string{t.Title, t.Description, t.Source},
 				Submit: func(v []string, _ io.Reader, _ io.Writer) error { return s.EditTask(workspace, id, v[0], v[1], v[2]) },
 			})},

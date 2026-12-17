@@ -6,10 +6,12 @@ package tui
 import (
 	"cmp"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -69,6 +71,9 @@ type Form struct {
 	Terminal func(values []string) bool
 	// Complete suggests values for a field while it is typed, if set.
 	Complete func(field int, value string) []string
+	// Long lists the fields typed over several lines, such as a description.
+	// In them, enter starts a new line and ctrl+s saves.
+	Long []int
 	// Done runs after Submit works, for example to leave the screen.
 	Done Effect
 }
@@ -87,8 +92,11 @@ func Open(v View) Effect {
 func Ask(f Form) Effect {
 	return func(m *Model) tea.Cmd {
 		m.form = &f
-		m.inputs = nil
+		m.inputs, m.areas = nil, map[int]*textarea.Model{}
 		for i, label := range f.Fields {
+			if slices.Contains(f.Long, i) {
+				m.areas[i] = newArea(f.Values, i, m.width)
+			}
 			in := textinput.New()
 			in.Prompt = label + ": "
 			in.PromptStyle = headStyle
@@ -159,6 +167,7 @@ type Model struct {
 	screen        Screen
 	form          *Form
 	inputs        []textinput.Model
+	areas         map[int]*textarea.Model // the long fields, by index
 	focused       int
 	err           error
 	width, height int
@@ -177,12 +186,26 @@ func Run(s *store.Store) error {
 
 type submitted struct{ err error }
 
+// edited brings back a long field written in the editor.
+type edited struct {
+	field int
+	text  string
+	err   error
+}
+
 func (m *Model) Init() tea.Cmd { return nil }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		for _, a := range m.areas {
+			a.SetWidth(areaWidth(m.width))
+		}
+	case edited:
+		if m.err = msg.err; m.err == nil && m.areas[msg.field] != nil {
+			m.areas[msg.field].SetValue(strings.TrimRight(msg.text, "\n"))
+		}
 	case submitted:
 		if m.err = msg.err; m.err == nil {
 			form := m.form
@@ -212,6 +235,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.screenKey(msg.String())
 	default:
 		if m.form != nil && len(m.inputs) > 0 {
+			if a := m.areas[m.focused]; a != nil {
+				var cmd tea.Cmd
+				*a, cmd = a.Update(msg)
+				return m, cmd
+			}
 			var cmd tea.Cmd
 			m.inputs[m.focused], cmd = m.inputs[m.focused].Update(msg)
 			return m, cmd
@@ -326,10 +354,23 @@ func (m *Model) formKey(msg tea.KeyMsg) tea.Cmd {
 		}
 	}
 	defer m.suggest()
+	if a := m.areas[m.focused]; a != nil {
+		switch msg.String() {
+		case "esc", "tab", "shift+tab", "ctrl+s":
+		case "ctrl+e":
+			return m.editArea(m.focused)
+		default: // enter and the arrows work inside the text
+			var cmd tea.Cmd
+			*a, cmd = a.Update(msg)
+			return cmd
+		}
+	}
 	switch msg.String() {
 	case "esc":
 		m.form = nil
 		return nil
+	case "ctrl+s":
+		return m.submit()
 	case "tab", "down":
 		return m.focus(m.focused + 1)
 	case "shift+tab", "up":
@@ -376,6 +417,9 @@ func (m *Model) submit() tea.Cmd {
 	values := make([]string, len(m.inputs))
 	for i, in := range m.inputs {
 		values[i] = in.Value()
+		if a := m.areas[i]; a != nil {
+			values[i] = strings.TrimSpace(a.Value())
+		}
 	}
 	if form.Terminal != nil && form.Terminal(values) {
 		return execute(func(in io.Reader, out io.Writer) error { return form.Submit(values, in, out) })
@@ -393,7 +437,65 @@ func (m *Model) focus(i int) tea.Cmd {
 	for j := range m.inputs {
 		m.inputs[j].Blur()
 	}
+	for _, a := range m.areas {
+		a.Blur()
+	}
+	if a := m.areas[m.focused]; a != nil {
+		return a.Focus()
+	}
 	return m.inputs[m.focused].Focus()
+}
+
+// newArea makes a long field, filled with its initial value.
+func newArea(values []string, i, width int) *textarea.Model {
+	a := textarea.New()
+	a.ShowLineNumbers = false
+	a.Prompt = ""
+	a.CharLimit = 0
+	a.MaxHeight = 0
+	a.SetWidth(areaWidth(width))
+	a.SetHeight(6)
+	a.FocusedStyle.CursorLine = lipgloss.NewStyle()
+	a.Cursor.Style = keyStyle
+	if i < len(values) {
+		a.SetValue(values[i])
+	}
+	return &a
+}
+
+func areaWidth(width int) int {
+	if width <= 0 {
+		width = 120
+	}
+	return min(width, 100) - 4
+}
+
+// editArea writes the field to a file, opens it in the editor and brings the
+// text back when the editor closes.
+func (m *Model) editArea(i int) tea.Cmd {
+	file, err := os.CreateTemp("", "rock-candy-*.md")
+	if err != nil {
+		m.err = err
+		return nil
+	}
+	path := file.Name()
+	_, err = file.WriteString(m.areas[i].Value())
+	if cerr := file.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		m.err = err
+		return nil
+	}
+	job := &terminalJob{run: func(in io.Reader, out io.Writer) error { return edit(in, out, path) }}
+	return tea.Exec(job, func(err error) tea.Msg {
+		defer os.Remove(path)
+		if err != nil {
+			return edited{field: i, err: err}
+		}
+		data, err := os.ReadFile(path)
+		return edited{field: i, text: string(data), err: err}
+	})
 }
 
 func (m *Model) back() {

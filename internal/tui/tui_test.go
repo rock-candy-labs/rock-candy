@@ -15,13 +15,13 @@ import (
 
 // press sends keys and applies the result of submitted forms.
 func press(m *Model, keys ...string) {
-	special := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "down": tea.KeyDown, "up": tea.KeyUp, "tab": tea.KeyTab}
+	special := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "down": tea.KeyDown, "up": tea.KeyUp, "tab": tea.KeyTab, "ctrl+s": tea.KeyCtrlS}
 	for _, k := range keys {
 		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
 		if t, ok := special[k]; ok {
 			msg = tea.KeyMsg{Type: t}
 		}
-		submitting := m.form != nil && k == "enter" && m.focused >= len(m.inputs)-1
+		submitting := m.form != nil && (k == "enter" && m.focused >= len(m.inputs)-1 || k == "ctrl+s")
 		_, cmd := m.Update(msg)
 		if submitting && cmd != nil {
 			m.Update(cmd())
@@ -98,7 +98,7 @@ func TestTaskAndInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := New(s, Home)
-	press(m, "enter", "n", "Limit loans", "enter", "Up to 3 per user", "enter", "enter") // creating opens the task
+	press(m, "enter", "n", "Limit loans", "enter", "Up to 3 per user", "tab", "enter") // creating opens the task
 	see(t, m, "Limit loans")
 	see(t, m, "Up to 3 per user")
 	press(m, "esc")
@@ -130,7 +130,7 @@ func TestRenameArchiveReopenAndDelete(t *testing.T) {
 	m := New(s, Home)
 	press(m, "down", "d", "enter") // refused: there is an open task
 	see(t, m, "archive them first")
-	press(m, "esc", "enter", "c", " two", "enter", "enter") // the form starts filled
+	press(m, "esc", "enter", "c", " two", "ctrl+s") // the form starts filled
 	see(t, m, "One two")
 	see(t, m, "first")
 
@@ -167,7 +167,7 @@ func TestNewTaskFromHomeRunsTheAgent(t *testing.T) {
 		}
 	}
 	m := New(s, Home)
-	press(m, "c", "down", "enter", "Only text", "enter", "enter", "enter")
+	press(m, "c", "down", "enter", "Only text", "ctrl+s")
 	see(t, m, "Only text")
 	see(t, m, "▌ Plan ")
 	see(t, m, "Plan and execute")
@@ -378,4 +378,27 @@ func TestHomeListsRecentTasksAndKeepsRegistriesApart(t *testing.T) {
 	press(m, "down", "down", "enter")
 	see(t, m, "Projects")
 	see(t, m, "auth  in no workspace")
+}
+
+func TestDescriptionTakesSeveralLines(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Home)
+	press(m, "enter", "n", "Loans", "enter", "First line", "enter", "enter", "- a criterion", "ctrl+s")
+	task, err := s.Task("one", "loans")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "First line\n\n- a criterion"; task.Description != want {
+		t.Errorf("description = %q, want %q", task.Description, want)
+	}
+	see(t, m, "- a criterion") // the task screen keeps the lines
+
+	press(m, "c") // editing starts with the same text
+	if got := m.areas[1].Value(); got != task.Description {
+		t.Errorf("edit form has %q", got)
+	}
+	see(t, m, "ctrl+s save")
 }

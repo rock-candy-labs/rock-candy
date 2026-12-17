@@ -135,8 +135,12 @@ func (m *Model) shortcuts() [][2]string {
 	switch {
 	case m.form != nil && len(m.inputs) == 0:
 		return [][2]string{{"enter", "yes"}, {"esc", "no"}}
+	case m.form != nil && m.areas[m.focused] != nil:
+		return [][2]string{{"enter", "new line"}, {"tab", "next field"}, {"ctrl+s", "save"}, {"ctrl+e", "open in editor"}, {"esc", "cancel"}}
 	case m.form != nil && m.suggesting():
 		return [][2]string{{"tab", "complete"}, {"↑↓", "choose"}, {"enter", "confirm"}, {"esc", "cancel"}}
+	case m.form != nil && len(m.areas) > 0:
+		return [][2]string{{"enter", "next field"}, {"ctrl+s", "save"}, {"esc", "cancel"}}
 	case m.form != nil:
 		return [][2]string{{"enter", "confirm"}, {"tab", "next field"}, {"esc", "cancel"}}
 	case m.keys:
@@ -359,9 +363,22 @@ func (m *Model) formView(width int) []string {
 	if len(m.inputs) == 0 {
 		return lines
 	}
+	// Short fields are lines; a long field gets its own box, titled by its label.
 	var rows []string
+	flush := func() {
+		if len(rows) > 0 {
+			lines = append(append(lines, ""), box("", 0, rows, min(width, 100), true)...)
+			rows = nil
+		}
+	}
 	for i, in := range m.inputs {
-		if i > 0 {
+		if a := m.areas[i]; a != nil {
+			flush()
+			label := m.form.Fields[i]
+			lines = append(append(lines, ""), box(label, 0, strings.Split(a.View(), "\n"), min(width, 100), i == m.focused)...)
+			continue
+		}
+		if len(rows) > 0 {
 			rows = append(rows, "")
 		}
 		rows = append(rows, in.View())
@@ -369,7 +386,8 @@ func (m *Model) formView(width int) []string {
 			rows = append(rows, suggestionLines(in)...)
 		}
 	}
-	return append(append(lines, ""), box("", 0, rows, min(width, 100), true)...)
+	flush()
+	return lines
 }
 
 // keysView lists every key of the screen, by group.

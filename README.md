@@ -70,7 +70,7 @@ A tool is a reusable routine, global or of one workspace:
 - **prompt:** opens the agent on a routine
 - **prompt + script:** the agent follows the routine and uses the script
 
-Files are copied into the tool's folder. If a script needs other files, copy them there too. Do not store credentials in tools; take their path as a parameter.
+Files are copied into the tool's folder. If a script needs other files, copy them there too. A script runs in that folder, not in a repository: take a repository's path as a parameter. Every parameter is required and arrives as one argument, spaces included; there are no defaults. With a prompt, the values go to the agent as `name: value` lines instead. Do not store credentials in tools; take their path as a parameter.
 
 ## Documents
 
