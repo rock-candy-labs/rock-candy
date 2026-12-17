@@ -167,3 +167,33 @@ func TestContextCarriesRulesAndPointsToTheRest(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceBaseCanUseRepositoryDocs(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	repo := filepath.Join(t.TempDir(), "auth")
+	if err := exec.Command("git", "init", "-q", repo).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddProject(repo, "", strings.NewReader(""), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Attach("one", "auth"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := BuildKnowledge(s, store.WorkspaceScope("one"), Agents[0]); err == nil || !strings.Contains(err.Error(), "no documentation") {
+		t.Errorf("err = %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "knowledge"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd, _, err := BuildKnowledge(s, store.WorkspaceScope("one"), Agents[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(cmd.Args[1], "docs "+filepath.Join(repo, "knowledge")) {
+		t.Errorf("prompt:\n%s", cmd.Args[1])
+	}
+}

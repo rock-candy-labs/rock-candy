@@ -237,18 +237,32 @@ func workspacePrompt(s *store.Store, c store.Scope) (string, []string, error) {
 		if err != nil {
 			return "", nil, err
 		}
-		index := s.Index(store.ProjectScope(id))
-		if index == "" {
-			return "", nil, fmt.Errorf("build the base of %s first", p.Name)
+		// A project is described by its base, by its own documentation, or both.
+		var sources []string
+		if index := s.Index(store.ProjectScope(id)); index != "" {
+			sources = append(sources, "index "+index)
+			dirs = append(dirs, filepath.Dir(index))
 		}
-		fmt.Fprintf(&b, "- %s: index %s; code %s\n", p.Name, index, p.Path)
-		dirs = append(dirs, filepath.Dir(index), p.Path)
+		if p.Path != "" {
+			patterns, err := s.DocPatterns(id, w.ID)
+			if err != nil {
+				return "", nil, err
+			}
+			for _, d := range store.FindDocs(p.Path, patterns) {
+				sources = append(sources, "docs "+filepath.Join(p.Path, d))
+			}
+		}
+		if len(sources) == 0 {
+			return "", nil, fmt.Errorf("%s has no documentation for agents; build its base first", p.Name)
+		}
+		fmt.Fprintf(&b, "- %s: %s; code %s\n", p.Name, strings.Join(sources, "; "), p.Path)
+		dirs = append(dirs, p.Path)
 	}
 	if docs := filepath.Join(s.ScopeDir(w.ID), "docs"); len(w.Projects) > 0 {
 		fmt.Fprintf(&b, "Documents, if any: %s\n", docs)
 		dirs = append(dirs, docs)
 	}
-	b.WriteString("Read the projects' indexes first, and open code only to confirm a contract between two projects.\n")
+	b.WriteString("Read the projects' indexes and docs first, and open code only to confirm a contract between two projects.\n")
 	b.WriteString(format)
 	b.WriteString(`- index.md: who calls whom and through what (endpoint, event, table), then the list of files.
 - Useful subjects, when they exist: end-to-end flows, shared contracts, what to check when changing each project.

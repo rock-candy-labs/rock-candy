@@ -94,9 +94,10 @@ func newToolForm(workspace string, script, prompt bool) Effect {
 	blank := func(v string) bool { return strings.TrimSpace(v) == "" }
 	return func(m *Model) tea.Cmd {
 		return Ask(Form{
-			Title:  "New tool",
-			Fields: fields,
-			Done:   Back,
+			Title:    "New tool",
+			Complete: completeFiles(4, 5),
+			Fields:   fields,
+			Done:     Back,
 			Terminal: func(v []string) bool {
 				for _, file := range v[4:] {
 					if blank(file) {

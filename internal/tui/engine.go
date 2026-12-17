@@ -4,6 +4,7 @@
 package tui
 
 import (
+	"fmt"
 	"io"
 	"strings"
 
@@ -55,6 +56,8 @@ type Form struct {
 	Submit func(values []string, in io.Reader, out io.Writer) error
 	// Terminal reports whether Submit needs the real terminal, as git clone does.
 	Terminal func(values []string) bool
+	// Complete suggests values for a field while it is typed, if set.
+	Complete func(field int, value string) []string
 	// Done runs after Submit works, for example to leave the screen.
 	Done Effect
 }
@@ -77,6 +80,7 @@ func Ask(f Form) Effect {
 		for i, label := range f.Fields {
 			in := textinput.New()
 			in.Prompt = label + ": "
+			in.ShowSuggestions = f.Complete != nil
 			if i < len(f.Values) {
 				in.SetValue(f.Values[i])
 			}
@@ -231,6 +235,17 @@ func (m *Model) screenKey(key string) tea.Cmd {
 }
 
 func (m *Model) formKey(msg tea.KeyMsg) tea.Cmd {
+	// While there are suggestions, tab completes and the arrows choose.
+	if m.suggesting() {
+		switch msg.String() {
+		case "tab", "up", "down":
+			var cmd tea.Cmd
+			m.inputs[m.focused], cmd = m.inputs[m.focused].Update(msg)
+			m.suggest()
+			return cmd
+		}
+	}
+	defer m.suggest()
 	switch msg.String() {
 	case "esc":
 		m.form = nil
@@ -251,6 +266,29 @@ func (m *Model) formKey(msg tea.KeyMsg) tea.Cmd {
 	var cmd tea.Cmd
 	m.inputs[m.focused], cmd = m.inputs[m.focused].Update(msg)
 	return cmd
+}
+
+// suggest asks the form for the focused field's suggestions.
+func (m *Model) suggest() {
+	if m.form == nil || m.form.Complete == nil || len(m.inputs) == 0 {
+		return
+	}
+	in := &m.inputs[m.focused]
+	in.SetSuggestions(m.form.Complete(m.focused, in.Value()))
+}
+
+// suggesting reports whether a suggestion adds something to the typed value.
+func (m *Model) suggesting() bool {
+	if m.form == nil || m.form.Complete == nil || len(m.inputs) == 0 {
+		return false
+	}
+	in := m.inputs[m.focused]
+	for _, s := range in.MatchedSuggestions() {
+		if s != in.Value() {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Model) submit() tea.Cmd {
@@ -359,10 +397,16 @@ func (m *Model) View() string {
 	}
 	if m.form != nil {
 		title, body, selected = m.form.Title, nil, 0
-		for _, in := range m.inputs {
+		for i, in := range m.inputs {
 			body = append(body, in.View())
+			if i == m.focused && m.suggesting() {
+				body = append(body, suggestionLines(in)...)
+			}
 		}
 		help = "enter confirm  esc cancel"
+		if m.suggesting() {
+			help = "tab complete  ↑↓ choose  enter confirm  esc cancel"
+		}
 	}
 	header := []string{titleStyle.Render(title), ""}
 	footer := []string{""}
@@ -388,6 +432,24 @@ func (m *Model) View() string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// suggestionLines shows up to eight matches around the chosen one.
+func suggestionLines(in textinput.Model) []string {
+	all, current := in.MatchedSuggestions(), in.CurrentSuggestionIndex()
+	start := min(max(current-4, 0), max(len(all)-8, 0))
+	var lines []string
+	for i := start; i < min(start+8, len(all)); i++ {
+		if i == current {
+			lines = append(lines, "    > "+headStyle.Render(all[i]))
+		} else {
+			lines = append(lines, dimStyle.Render("      "+all[i]))
+		}
+	}
+	if len(all) > 8 {
+		lines = append(lines, dimStyle.Render(fmt.Sprintf("      %d of %d", current+1, len(all))))
+	}
+	return lines
 }
 
 // wrap breaks the shortcuts between keys, never inside one.

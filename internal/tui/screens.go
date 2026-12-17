@@ -71,8 +71,14 @@ func Home(s *store.Store) (Screen, error) {
 		})},
 		{"c", "new task", pickWorkspace(workspaces, func(id string) Effect { return newTask(s, id) })},
 		{"p", "register project", Ask(Form{
-			Title:    "Register project",
-			Fields:   []string{"Folder or git address", "Name (optional)"},
+			Title:  "Register project",
+			Fields: []string{"Folder or git address", "Name (optional)"},
+			Complete: func(field int, v string) []string {
+				if field == 0 {
+					return completeFolder(field, v)
+				}
+				return nil
+			},
 			Terminal: func(v []string) bool { return store.IsRemote(v[0]) },
 			Submit: func(v []string, in io.Reader, out io.Writer) error {
 				_, err := s.AddProject(v[0], v[1], in, out)
@@ -85,6 +91,7 @@ func Home(s *store.Store) (Screen, error) {
 		{"i", "import workspace", Ask(Form{
 			Title:    "Import a shared workspace",
 			Fields:   []string{".zip file", "New name (optional)"},
+			Complete: completeFiles(0),
 			Terminal: always,
 			Submit: func(v []string, in io.Reader, out io.Writer) error {
 				w, err := s.Import(v[0], v[1])
@@ -139,9 +146,16 @@ func Workspace(id string) View {
 		// The workspace's base is made from these, so show the ones to handle first.
 		for _, pid := range w.Projects {
 			c := store.ProjectScope(pid)
-			if status := s.KnowledgeStatus(c); status != "current" {
-				knowledge = append(knowledge, knowledgeItems(s, c, pid)[0])
+			status := s.KnowledgeStatus(c)
+			if status == "current" {
+				continue
 			}
+			item := knowledgeItems(s, c, pid)[0]
+			// A project with its own documentation does not need a base.
+			if p, err := s.Project(pid); status == "not built" && err == nil && hasDocs(s, p, id) {
+				item.Detail = "uses the repository's docs; a base is optional"
+			}
+			knowledge = append(knowledge, item)
 		}
 		screen.Sections = []Section{
 			{Title: "Tasks", Empty: "None open. Press n to create one.", Items: tasks},
@@ -156,9 +170,10 @@ func Workspace(id string) View {
 			{"n", "new task", newTask(s, id)},
 			{"p", "add project", Open(PickProject(id))},
 			{"l", "add link", Ask(Form{
-				Title:  "Add a link or document",
-				Fields: []string{"Address or file", "Title (optional)"},
-				Submit: func(v []string, _ io.Reader, _ io.Writer) error { return s.AddLink(id, v[1], v[0]) },
+				Title:    "Add a link or document",
+				Fields:   []string{"Address or file", "Title (optional)"},
+				Complete: completeFiles(0),
+				Submit:   func(v []string, _ io.Reader, _ io.Writer) error { return s.AddLink(id, v[1], v[0]) },
 			})},
 			{"t", "add tool", Open(NewTool(id))},
 			{"e", "edit instructions", editInstructions(s, id)},
@@ -303,14 +318,23 @@ func docsForm(s *store.Store, workspace string) Effect {
 			scope = "this workspace"
 		}
 		return Ask(Form{
-			Title:  "Documentation folders for " + scope + ", besides " + strings.Join(store.DefaultDocs, ", ") + ". Use * as in */knowledge",
-			Fields: []string{"Paths, separated by commas"},
-			Values: []string{strings.Join(current, ", ")},
+			Title:    "Documentation folders for " + scope + ", besides " + strings.Join(store.DefaultDocs, ", ") + ". Use * as in */knowledge",
+			Fields:   []string{"Paths, separated by commas"},
+			Values:   []string{strings.Join(current, ", ")},
+			Complete: completeDocs(s, workspace),
 			Submit: func(v []string, _ io.Reader, _ io.Writer) error {
 				return s.SetDocs(workspace, strings.Split(v[0], ","))
 			},
 		})(m)
 	}
+}
+
+func hasDocs(s *store.Store, p store.Project, workspace string) bool {
+	if p.Path == "" {
+		return false
+	}
+	patterns, err := s.DocPatterns(p.ID, workspace)
+	return err == nil && len(store.FindDocs(p.Path, patterns)) > 0
 }
 
 func docItems(s *store.Store, p store.Project) []Item {

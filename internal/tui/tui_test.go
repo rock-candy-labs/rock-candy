@@ -15,7 +15,7 @@ import (
 
 // press sends keys and applies the result of submitted forms.
 func press(m *Model, keys ...string) {
-	special := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "down": tea.KeyDown}
+	special := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "down": tea.KeyDown, "up": tea.KeyUp, "tab": tea.KeyTab}
 	for _, k := range keys {
 		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
 		if t, ok := special[k]; ok {
@@ -218,4 +218,62 @@ func TestPreviewShowsWhatRunsAndScrolls(t *testing.T) {
 	press(m, "esc")
 	see(t, m, "> Plan ")
 	see(t, m, "v preview")
+}
+
+func TestFoldersAreSuggestedAndCompleted(t *testing.T) {
+	dir := t.TempDir()
+	for _, sub := range []string{"projects/rock", "projects/rope", "projects/.hidden", "pictures"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "projects", "notes.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := completePath(dir+"/p", true); strings.Join(got, ",") != dir+"/pictures/,"+dir+"/projects/" {
+		t.Errorf("got %v", got)
+	}
+	if got := completePath(dir+"/projects/", false); len(got) != 3 {
+		t.Errorf("hidden or files wrong: %v", got)
+	}
+
+	s := &store.Store{Root: t.TempDir()}
+	m := New(s, Home)
+	press(m, "p", dir+"/pr", "tab") // completes the only match
+	see(t, m, dir+"/projects/")
+	see(t, m, "tab complete")
+	press(m, "r", "o")
+	see(t, m, "rock/")
+	see(t, m, "rope/")
+	press(m, "down", "tab") // chooses the second one
+	if got := m.inputs[0].Value(); got != dir+"/projects/rope/" {
+		t.Errorf("value = %q", got)
+	}
+	press(m, "tab") // no suggestions left: tab moves to the next field
+	if m.focused != 1 {
+		t.Errorf("focused = %d", m.focused)
+	}
+}
+
+func TestDocsNamesAreSuggestedFromProjects(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "auth")
+	for _, sub := range []string{"handbook", "service/knowledge", "src"} {
+		if err := os.MkdirAll(filepath.Join(repo, sub), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := exec.Command("git", "init", "-q", repo).Run(); err != nil {
+		t.Fatal(err)
+	}
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddProject(repo, "", strings.NewReader(""), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	complete := completeDocs(s, "")
+	if got := complete(0, "docs, s"); strings.Join(got, ",") != "docs, service,docs, service/knowledge,docs, src" {
+		t.Errorf("got %q", got)
+	}
+	if got := complete(0, "ha"); strings.Join(got, ",") != "handbook" {
+		t.Errorf("got %q", got)
+	}
 }
