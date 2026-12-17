@@ -14,12 +14,14 @@ import (
 // Task is a unit of work in a workspace. Its record is synced; its folder, with
 // one git worktree per project, exists only on this machine.
 type Task struct {
-	ID        string   `yaml:"-"`
-	Workspace string   `yaml:"-"`
-	Title     string   `yaml:"title"`
-	Source    string   `yaml:"source,omitempty"` // card or document
-	Projects  []string `yaml:"projects,omitempty"`
-	Archived  bool     `yaml:"archived,omitempty"`
+	ID        string `yaml:"-"`
+	Workspace string `yaml:"-"`
+	Title     string `yaml:"title"`
+	Source    string `yaml:"source,omitempty"` // card or document, if any
+	// Description is free text, for tasks that have no card or document.
+	Description string   `yaml:"description,omitempty"`
+	Projects    []string `yaml:"projects,omitempty"`
+	Archived    bool     `yaml:"archived,omitempty"`
 }
 
 func (t Task) Branch() string { return "task/" + t.ID }
@@ -36,7 +38,7 @@ func (s *Store) Worktree(t Task, project string) string {
 	return filepath.Join(s.TaskDir(t), project)
 }
 
-func (s *Store) AddTask(workspace, title, source string) (Task, error) {
+func (s *Store) AddTask(workspace, title, description, source string) (Task, error) {
 	w, err := s.Workspace(workspace)
 	if err != nil {
 		return Task{}, err
@@ -45,7 +47,7 @@ func (s *Store) AddTask(workspace, title, source string) (Task, error) {
 	if len(id) > 50 {
 		id = strings.Trim(id[:50], "-")
 	}
-	t := Task{ID: id, Workspace: w.ID, Title: strings.TrimSpace(title), Source: strings.TrimSpace(source)}
+	t := Task{ID: id, Workspace: w.ID, Title: strings.TrimSpace(title), Description: strings.TrimSpace(description), Source: strings.TrimSpace(source)}
 	if t.ID == "" {
 		return t, errors.New("enter a title with letters or numbers")
 	}
@@ -56,12 +58,17 @@ func (s *Store) AddTask(workspace, title, source string) (Task, error) {
 }
 
 // Tasks lists the open tasks of a workspace.
-func (s *Store) Tasks(workspace string) ([]Task, error) {
+func (s *Store) Tasks(workspace string) ([]Task, error) { return s.tasks(workspace, false) }
+
+// ArchivedTasks lists the others.
+func (s *Store) ArchivedTasks(workspace string) ([]Task, error) { return s.tasks(workspace, true) }
+
+func (s *Store) tasks(workspace string, archived bool) ([]Task, error) {
 	workspace = Slug(workspace)
 	all, err := list(filepath.Join(s.ScopeDir(workspace), "tasks"), "task.yaml", func(id string) (Task, error) {
 		return s.Task(workspace, id)
 	})
-	return slices.DeleteFunc(all, func(t Task) bool { return t.Archived }), err
+	return slices.DeleteFunc(all, func(t Task) bool { return t.Archived != archived }), err
 }
 
 func (s *Store) Task(workspace, ref string) (Task, error) {
@@ -88,6 +95,31 @@ func (s *Store) AddTaskProject(t Task, project string, in io.Reader, out io.Writ
 	if !slices.Contains(t.Projects, id) {
 		t.Projects = append(t.Projects, id)
 	}
+	return write(s.taskFile(t.Workspace, t.ID), t)
+}
+
+// EditTask changes the texts of a task. The id and the branch stay the same.
+func (s *Store) EditTask(workspace, id, title, description, source string) error {
+	t, err := s.Task(workspace, id)
+	if err != nil {
+		return err
+	}
+	if t.Title = strings.TrimSpace(title); t.Title == "" {
+		return errors.New("enter a title")
+	}
+	t.Description, t.Source = strings.TrimSpace(description), strings.TrimSpace(source)
+	return write(s.taskFile(t.Workspace, t.ID), t)
+}
+
+// ReopenTask brings an archived task back, without projects removed since then.
+// Opening the agent recreates its worktrees from the branches.
+func (s *Store) ReopenTask(workspace, id string) error {
+	t, err := s.Task(workspace, id)
+	if err != nil {
+		return err
+	}
+	t.Archived = false
+	t.Projects = slices.DeleteFunc(t.Projects, func(p string) bool { return !exists(s.projectFile(p)) })
 	return write(s.taskFile(t.Workspace, t.ID), t)
 }
 
@@ -171,6 +203,41 @@ func (s *Store) ArchiveTask(t Task) (kept []string, err error) {
 	}
 	t.Archived = true
 	return kept, write(s.taskFile(t.Workspace, t.ID), t)
+}
+
+// RemoveTask deletes the task's record and folder. It refuses while a worktree
+// has unsaved changes. A branch is deleted only if it was already merged.
+func (s *Store) RemoveTask(workspace, id string) error {
+	t, err := s.Task(workspace, id)
+	if err != nil {
+		return err
+	}
+	// Look at the folder too: a project may have left the registry or the task.
+	worktrees, err := filepath.Glob(filepath.Join(s.TaskDir(t), "*", ".git"))
+	if err != nil {
+		return err
+	}
+	for _, file := range worktrees {
+		dir := filepath.Dir(file)
+		if files, err := git(dir, "status", "--porcelain"); err != nil || files != "" {
+			return fmt.Errorf("%s has unsaved changes; commit or discard them first", dir)
+		}
+	}
+	for _, file := range worktrees {
+		dir := filepath.Dir(file)
+		repo, err := git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		if err != nil {
+			return err
+		}
+		if _, err := git(repo, "worktree", "remove", dir); err != nil {
+			return fmt.Errorf("could not remove the worktree %s", dir)
+		}
+		git(repo, "branch", "-d", t.Branch())
+	}
+	if err := os.RemoveAll(s.TaskDir(t)); err != nil {
+		return err
+	}
+	return os.RemoveAll(filepath.Dir(s.taskFile(t.Workspace, t.ID)))
 }
 
 // base is the main branch as last fetched, or HEAD without a remote.

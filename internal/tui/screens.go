@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/GuilhermeCaruso/rock-candy/internal/store"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 func Home(s *store.Store) (Screen, error) {
@@ -39,10 +38,12 @@ func Home(s *store.Store) (Screen, error) {
 			item.Detail = w.Name
 			tasks = append(tasks, item)
 		}
-		wItems = append(wItems, Item{Label: w.Name, Detail: count(len(w.Projects), "project"), Enter: Open(Workspace(w.ID))})
+		wItems = append(wItems, Item{Label: w.Name, Detail: count(len(w.Projects), "project"), Enter: Open(Workspace(w.ID)),
+			Remove: confirm("Delete "+w.Name+" with its tasks, documents, tools and knowledge? Repositories stay.", func() error { return s.RemoveWorkspace(w.ID) })})
 	}
 	for _, p := range projects {
-		pItems = append(pItems, Item{Label: p.Name, Detail: place(p), Enter: Open(Project(p.ID))})
+		pItems = append(pItems, Item{Label: p.Name, Detail: place(p), Enter: Open(Project(p.ID)),
+			Remove: confirm("Unregister "+p.Name+" and delete its knowledge? The repository folder stays.", func() error { return s.RemoveProject(p.ID) })})
 	}
 	// These two appear only when there is something in them.
 	if len(inbox) > 0 {
@@ -66,6 +67,7 @@ func Home(s *store.Store) (Screen, error) {
 				return err
 			},
 		})},
+		{"c", "new task", pickWorkspace(workspaces, func(id string) Effect { return newTask(s, id) })},
 		{"p", "register project", Ask(Form{
 			Title:    "Register project",
 			Fields:   []string{"Folder or git address", "Name (optional)"},
@@ -130,26 +132,24 @@ func Workspace(id string) View {
 				Remove: confirm("Remove "+l.Title+" from this workspace?", func() error { return s.RemoveLink(id, l.Target) }),
 			})
 		}
-		newTaskID := ""
+		knowledge := knowledgeItems(s, store.WorkspaceScope(id), "How the projects relate")
+		// The workspace's base is made from these, so show the ones to handle first.
+		for _, pid := range w.Projects {
+			c := store.ProjectScope(pid)
+			if status := s.KnowledgeStatus(c); status != "current" {
+				knowledge = append(knowledge, knowledgeItems(s, c, pid)[0])
+			}
+		}
 		screen.Sections = []Section{
 			{Title: "Tasks", Empty: "None open. Press n to create one.", Items: tasks},
 			{Title: "Projects", Empty: "None yet. Press p to add one.", Items: projects},
-			{Title: "Knowledge", Items: knowledgeItems(s, store.WorkspaceScope(id), "How the projects relate")},
+			{Title: "Knowledge", Items: knowledge},
 			{Title: "Tools", Empty: "None yet. Press t to add one.", Items: tools},
 			{Title: "Documents and links", Empty: "None yet. Press l to add one.", Items: links},
 		}
 		screen.Actions = []Action{
 			{"a", "agent", agentEffect(workspaceAgent(s, id))},
-			{"n", "new task", Ask(Form{
-				Title:  "New task",
-				Fields: []string{"Title", "Card or document (optional)"},
-				Submit: func(v []string, _ io.Reader, _ io.Writer) error {
-					t, err := s.AddTask(id, v[0], v[1])
-					newTaskID = t.ID
-					return err
-				},
-				Done: func(m *Model) tea.Cmd { return Open(Task(id, newTaskID))(m) },
-			})},
+			{"n", "new task", newTask(s, id)},
 			{"p", "add project", Open(PickProject(id))},
 			{"l", "add link", Ask(Form{
 				Title:  "Add a link or document",
@@ -158,6 +158,14 @@ func Workspace(id string) View {
 			})},
 			{"t", "add tool", Open(NewTool(id))},
 			{"e", "edit instructions", editInstructions(s, id)},
+			{"c", "rename", Ask(Form{
+				Title:  "Rename workspace (its id stays " + id + ")",
+				Fields: []string{"Name", "Description"},
+				Values: []string{w.Name, w.Description},
+				Submit: func(v []string, _ io.Reader, _ io.Writer) error { return s.RenameWorkspace(id, v[0], v[1]) },
+			})},
+			{"h", "archived tasks", Open(ArchivedTasks(id))},
+			{"f", "fetch projects", fetchEffect(s, w.Projects)},
 			{"x", "export", Ask(Form{
 				Title:    "Export to share (with documents, links, tools, tasks and knowledge)",
 				Fields:   []string{"Save to (empty: ~/" + w.ID + ".zip)"},
@@ -229,12 +237,28 @@ func Project(id string) View {
 					Enter: Ask(Form{
 						Title:  `Setup command, such as: cp "$ROCK_CANDY_SOURCE/.env" . (empty removes it)`,
 						Fields: []string{"Command"},
+						Values: []string{p.Setup},
 						Submit: func(v []string, _ io.Reader, _ io.Writer) error { return s.SetSetup(id, v[0]) },
 					}),
 				}}},
 			},
+			Actions: []Action{
+				{"f", "fetch", fetchEffect(s, []string{id})},
+				{"c", "rename", Ask(Form{
+					Title:  "Rename project (its id stays " + id + ")",
+					Fields: []string{"Name"},
+					Values: []string{p.Name},
+					Submit: func(v []string, _ io.Reader, _ io.Writer) error { return s.RenameProject(id, v[0]) },
+				})},
+			},
 		}, nil
 	}
+}
+
+// fetchEffect updates what is known about the remotes, which is what tells
+// whether a knowledge base is outdated.
+func fetchEffect(s *store.Store, projects []string) Effect {
+	return Terminal(func(in io.Reader, out io.Writer) error { return s.Fetch(projects, in, out) })
 }
 
 // syncEffect asks for the git address the first time.

@@ -19,11 +19,13 @@ It needs git and at least one agent. To try it with fictional data, run `scripts
 1. Press `p` to register projects and `n` to create a workspace.
 2. Open the workspace and press `p` to add projects, `l` for documents and links.
 3. Open each project and build its knowledge base, then build the workspace's.
-4. Press `n` in the workspace to create a task, add its projects and press `a` to open the agent.
+4. Press `n` in the workspace, or `c` on the home screen, to create a task. Add its projects with `p` and choose **Start**.
 
 Press `a` on the home screen or in a workspace to ask questions and plan without a task.
 
 ## Tasks
+
+A task needs only a title. Describe it in your own words, point to a card or document, or both. **Start** opens the agent already working on it; **Open** gives it the same context and waits for you. Leaving the agent returns to Rock Candy, and you can open the task again at any time.
 
 Each project of a task gets a git worktree on the branch `task/<name>`, created from the remote's main branch, so tasks never share a working folder. Ignored files such as `.env` do not come along; set a setup command in the project to copy them:
 
@@ -31,7 +33,7 @@ Each project of a task gets a git worktree on the branch `task/<name>`, created 
 rock-candy project setup my-project 'cp "$ROCK_CANDY_SOURCE/.env" . && npm install'
 ```
 
-Archiving removes clean worktrees only. Branches and unsaved changes stay.
+Archiving removes clean worktrees only. Branches and unsaved changes stay. Press `h` in the workspace to reopen an archived task, or `d` on a task to delete it. Deleting refuses while there are unsaved changes.
 
 If a task changes a project that another workspace uses, the task shows a possible impact. You choose to analyze it in the background with a read-only agent, signal it to the other workspace, or ignore it.
 
@@ -41,7 +43,7 @@ Press `e` to write standards and the routine for the start, middle and end of a 
 
 ## Knowledge
 
-A base is a short `index.md` plus small files by subject, with size limits that are checked when it is saved. Agents receive the workspace's index and open the rest only when needed. A base records the commit it was built from, shows when it is outdated and is updated from what changed.
+A base is a short `index.md` plus small files by subject, with size limits that are checked when it is saved. Agents receive the workspace's index and open the rest only when needed. A base records the commit it was built from, shows when it is outdated and is updated from what changed. Press `f` in a project or workspace to fetch the remotes, since the status only knows what was already fetched.
 
 When you teach something, the agent suggests it as a learning. It waits on the home screen until you approve it for a project, a workspace or everything.
 

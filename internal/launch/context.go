@@ -45,6 +45,9 @@ func Context(s *store.Store, workspace string, task *store.Task) (string, error)
 	var b strings.Builder
 	if task != nil {
 		fmt.Fprintf(&b, "# Task: %s\n", task.Title)
+		if task.Description != "" {
+			fmt.Fprintf(&b, "%s\n", task.Description)
+		}
 		if task.Source != "" {
 			fmt.Fprintf(&b, "Source: %s\n", task.Source)
 		}
@@ -72,6 +75,12 @@ func Context(s *store.Store, workspace string, task *store.Task) (string, error)
 		fmt.Fprintf(&b, "- %s: %s", p.Name, place)
 		if index := s.Index(store.ProjectScope(id)); index != "" {
 			fmt.Fprintf(&b, "; index (%s): %s", s.KnowledgeStatus(store.ProjectScope(id)), index)
+		}
+		// The task's own projects have their learnings included below.
+		if task == nil || !slices.Contains(task.Projects, id) {
+			if err := pointToLearnings(&b, s, id); err != nil {
+				return "", err
+			}
 		}
 		using, err := s.WorkspacesUsing(id)
 		if err != nil {
@@ -161,6 +170,9 @@ func globalContext(s *store.Store) (string, error) {
 		if index := s.Index(store.ProjectScope(p.ID)); index != "" {
 			fmt.Fprintf(&b, "; index (%s): %s", s.KnowledgeStatus(store.ProjectScope(p.ID)), index)
 		}
+		if err := pointToLearnings(&b, s, p.ID); err != nil {
+			return "", err
+		}
 		b.WriteString("\n")
 	}
 	if err := writeTools(&b, s, ""); err != nil {
@@ -179,6 +191,17 @@ func globalContext(s *store.Store) (string, error) {
   Other scopes: workspace:<id> or project:<id>. I approve it later.
 `, self())
 	return b.String(), nil
+}
+
+// pointToLearnings links a project's learnings instead of including them, since
+// a session may never touch that project.
+func pointToLearnings(b *strings.Builder, s *store.Store, project string) error {
+	c := store.ProjectScope(project)
+	text, err := s.Learnings(c)
+	if err == nil && text != "" {
+		fmt.Fprintf(b, "; rules to read before working on it: %s", s.LearningsFile(c))
+	}
+	return err
 }
 
 func writeTools(b *strings.Builder, s *store.Store, workspace string) error {

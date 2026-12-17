@@ -92,6 +92,7 @@ func Learning(id string) View {
 			{"e", "rewrite", Ask(Form{
 				Title:  "Rewrite and approve for " + n.Scope,
 				Fields: []string{"Learning"},
+				Values: []string{n.Text},
 				Submit: func(v []string, _ io.Reader, _ io.Writer) error {
 					c, err := s.Scope(n.Scope)
 					if err != nil {
@@ -118,7 +119,7 @@ func ImpactNotice(id string) View {
 		screen.Subtitle = n.From
 		screen.Sections = []Section{{Title: n.Text}, {Title: "What to do", Items: []Item{
 			{Label: "Create a task in " + n.Workspace, Enter: Save(func() error {
-				if _, err := s.AddTask(n.Workspace, n.Text, n.From); err != nil {
+				if _, err := s.AddTask(n.Workspace, n.Text, "", n.From); err != nil {
 					return err
 				}
 				return s.Dismiss(id)

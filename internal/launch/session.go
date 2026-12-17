@@ -76,8 +76,9 @@ func withContext(s *store.Store, a Agent, workspace, prompt string, extra ...str
 	return session(s, a, workspace, dir, prompt, extra...)
 }
 
-// Task opens an agent in the task's folder. Call PrepareTask before.
-func Task(s *store.Store, t store.Task, a Agent) (*exec.Cmd, error) {
+// Task opens an agent in the task's folder. With start, the agent begins to work
+// at once; otherwise it waits for the person. Call PrepareTask before.
+func Task(s *store.Store, t store.Task, a Agent, start bool) (*exec.Cmd, error) {
 	content, err := Context(s, t.Workspace, &t)
 	if err != nil {
 		return nil, err
@@ -85,7 +86,11 @@ func Task(s *store.Store, t store.Task, a Agent) (*exec.Cmd, error) {
 	if err := writeContext(s.TaskDir(t), content); err != nil {
 		return nil, err
 	}
-	return session(s, a, t.Workspace, s.TaskDir(t), "")
+	prompt := ""
+	if start {
+		prompt = "Start this task, following the instructions you were given for it."
+	}
+	return session(s, a, t.Workspace, s.TaskDir(t), prompt)
 }
 
 // BuildKnowledge opens an agent that writes or updates a base. Call done when

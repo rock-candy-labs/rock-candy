@@ -85,6 +85,10 @@ func (s *Store) cloneDir(id string) string { return filepath.Join(s.Root, "repos
 
 func clone(source, dest string, in io.Reader, out io.Writer) error {
 	if exists(dest) {
+		// Left by a project that was removed from the registry.
+		if origin, err := git(dest, "remote", "get-url", "origin"); err == nil && sameRemote(origin, source) {
+			return nil
+		}
 		return fmt.Errorf("folder %s already exists", dest)
 	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {

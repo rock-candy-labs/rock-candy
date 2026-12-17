@@ -1,10 +1,14 @@
 package tui
 
 import (
+	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
 	"github.com/GuilhermeCaruso/rock-candy/internal/store"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -93,8 +97,9 @@ func TestTaskAndInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := New(s, Home)
-	press(m, "enter", "n", "Limit loans", "enter", "enter") // creating opens the task
+	press(m, "enter", "n", "Limit loans", "enter", "Up to 3 per user", "enter", "enter") // creating opens the task
 	see(t, m, "LIMIT LOANS")
+	see(t, m, "Up to 3 per user")
 	press(m, "esc")
 	see(t, m, "Limit loans")
 	press(m, "esc")
@@ -110,5 +115,75 @@ func TestTaskAndInbox(t *testing.T) {
 	press(m, "enter")
 	if text, _ := s.Learnings(store.WorkspaceScope("one")); text != "- Use tabs" {
 		t.Errorf("learnings = %q", text)
+	}
+}
+
+func TestRenameArchiveReopenAndDelete(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddTask("one", "Limit loans", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Home)
+	press(m, "down", "d", "enter") // refused: there is an open task
+	see(t, m, "archive them first")
+	press(m, "esc", "enter", "c", " two", "enter", "enter") // the form starts filled
+	see(t, m, "ONE TWO  first")
+
+	task, _ := s.Task("one", "limit-loans")
+	if _, err := s.ArchiveTask(task); err != nil {
+		t.Fatal(err)
+	}
+	press(m, "h")
+	see(t, m, "Limit loans")
+	press(m, "enter", "enter")
+	see(t, m, "Limit loans")
+	if open, _ := s.Tasks("one"); len(open) != 1 {
+		t.Fatal("task was not reopened")
+	}
+
+	if _, err := s.ArchiveTask(task); err != nil {
+		t.Fatal(err)
+	}
+	press(m, "esc", "d", "enter")
+	see(t, m, "None yet. Press n")
+}
+
+func TestNewTaskFromHomeRunsTheAgent(t *testing.T) {
+	// A fake agent records what it was asked.
+	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "log")
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho \"$1|$PWD\" > "+log+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	s := &store.Store{Root: t.TempDir()}
+	for _, name := range []string{"One", "Two"} {
+		if _, err := s.AddWorkspace(name, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := New(s, Home)
+	press(m, "c", "down", "enter", "Only text", "enter", "enter", "enter")
+	see(t, m, "ONLY TEXT")
+	see(t, m, "> Start")
+
+	task, err := s.Task("two", "only-text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PrepareTask(task, strings.NewReader(""), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := launch.Task(s, task, launch.Agents[0], true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(log); !strings.HasPrefix(string(got), "Start this task") || !strings.Contains(string(got), "tasks/two/only-text") {
+		t.Errorf("agent got %q", got)
 	}
 }

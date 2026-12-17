@@ -46,6 +46,7 @@ type Action struct {
 type Form struct {
 	Title  string
 	Fields []string
+	Values []string // initial values, in the order of Fields
 	Submit func(values []string, in io.Reader, out io.Writer) error
 	// Terminal reports whether Submit needs the real terminal, as git clone does.
 	Terminal func(values []string) bool
@@ -68,9 +69,12 @@ func Ask(f Form) Effect {
 	return func(m *Model) tea.Cmd {
 		m.form = &f
 		m.inputs = nil
-		for _, label := range f.Fields {
+		for i, label := range f.Fields {
 			in := textinput.New()
 			in.Prompt = label + ": "
+			if i < len(f.Values) {
+				in.SetValue(f.Values[i])
+			}
 			m.inputs = append(m.inputs, in)
 		}
 		return m.focus(0)

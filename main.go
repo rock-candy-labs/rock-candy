@@ -22,12 +22,17 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   project add <folder|git address> [--name N]
   project list
   project setup <project> <command>                      prepares each new worktree
+  project rename <project> <name>
+  project remove <project>                               keeps the repository folder
+  project fetch [<project>...]                           updates what the remotes have
 
   workspace add <name> [--description D]
   workspace list
   workspace show <workspace>
   workspace attach <workspace> <project>...
   workspace detach <workspace> <project>
+  workspace rename <workspace> <name> [--description D]
+  workspace remove <workspace>                           keeps the repositories
   workspace export <workspace> [file.zip]
   workspace import <file.zip> [--name N]
   link add <workspace> <address|file> [--title T]
@@ -35,11 +40,15 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   agent [--workspace W]                                  opens an agent with context
   instructions [--workspace W]                           edits the instructions
 
-  task add <workspace> <title> [--source S] [--project P]...
-  task list <workspace>
-  task open <workspace> <task>
+  task add <workspace> <title> [--description D] [--source S] [--project P]...
+  task list <workspace> [--archived]
+  task edit <workspace> <task> [--title T] [--description D] [--source S]
+  task start <workspace> <task>                          the agent begins to work
+  task open <workspace> <task>                           the agent waits for you
   task impact <workspace> <task> [<project> <workspace>] lists, or analyzes one
   task archive <workspace> <task>
+  task reopen <workspace> <task>
+  task remove <workspace> <task>                         keeps branches not merged
 
   tool add <name> [--workspace W] [--script F] [--prompt F]
                   [--when TEXT] [--param P]... [--changes-data]
@@ -90,6 +99,7 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 	scope := flags.String("scope", "", "")
 	from := flags.String("from", "", "")
 	commit := flags.String("commit", "", "")
+	archived := flags.Bool("archived", false, "")
 	var projects []string
 	flags.Func("project", "", func(v string) error { projects = append(projects, v); return nil })
 	tool := store.NewTool{}
@@ -184,6 +194,16 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 	case command == "project setup" && len(pos) == 2:
 		return s.SetSetup(pos[0], pos[1])
 
+	case command == "project rename" && len(pos) == 2:
+		return s.RenameProject(pos[0], pos[1])
+	case command == "project remove" && len(pos) == 1:
+		if err := confirm("This unregisters "+pos[0]+" and deletes its knowledge.", in, out); err != nil {
+			return err
+		}
+		return s.RemoveProject(pos[0])
+	case command == "project fetch":
+		return s.Fetch(pos, in, out)
+
 	case command == "workspace add" && len(pos) == 1:
 		w, err := s.AddWorkspace(pos[0], *description)
 		if err != nil {
@@ -208,6 +228,17 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		}
 	case command == "workspace detach" && len(pos) == 2:
 		return s.Detach(pos[0], pos[1])
+	case command == "workspace rename" && len(pos) == 2:
+		w, err := s.Workspace(pos[0])
+		if err != nil {
+			return err
+		}
+		return s.RenameWorkspace(w.ID, pos[1], cmp.Or(*description, w.Description))
+	case command == "workspace remove" && len(pos) == 1:
+		if err := confirm("This deletes the tasks, documents, tools and knowledge of "+pos[0]+".", in, out); err != nil {
+			return err
+		}
+		return s.RemoveWorkspace(pos[0])
 	case command == "workspace export" && (len(pos) == 1 || len(pos) == 2):
 		file, unclonable, err := s.Export(pos[0], strings.Join(pos[1:], ""))
 		if err != nil {
@@ -228,7 +259,7 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		return s.AddLink(pos[0], *title, pos[1])
 
 	case command == "task add" && len(pos) == 2:
-		t, err := s.AddTask(pos[0], pos[1], *source)
+		t, err := s.AddTask(pos[0], pos[1], *description, *source)
 		if err != nil {
 			return err
 		}
@@ -242,14 +273,31 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 			}
 		}
 	case command == "task list" && len(pos) == 1:
-		tasks, err := s.Tasks(pos[0])
+		list := s.Tasks
+		if *archived {
+			list = s.ArchivedTasks
+		}
+		tasks, err := list(pos[0])
 		if err != nil {
 			return err
 		}
 		for _, t := range tasks {
 			fmt.Fprintf(out, "%s\t%s\t%s\n", t.ID, t.Title, strings.Join(t.Projects, ", "))
 		}
-	case command == "task open" && len(pos) == 2:
+	case command == "task edit" && len(pos) == 2:
+		t, err := s.Task(pos[0], pos[1])
+		if err != nil {
+			return err
+		}
+		return s.EditTask(t.Workspace, t.ID, cmp.Or(*title, t.Title), cmp.Or(*description, t.Description), cmp.Or(*source, t.Source))
+	case command == "task reopen" && len(pos) == 2:
+		return s.ReopenTask(pos[0], pos[1])
+	case command == "task remove" && len(pos) == 2:
+		if err := confirm("This deletes the task "+pos[1]+" and its folder.", in, out); err != nil {
+			return err
+		}
+		return s.RemoveTask(pos[0], pos[1])
+	case (command == "task start" || command == "task open") && len(pos) == 2:
 		t, err := s.Task(pos[0], pos[1])
 		if err != nil {
 			return err
@@ -257,7 +305,7 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		if err := s.PrepareTask(t, in, out); err != nil {
 			return err
 		}
-		return openAgent(func(a launch.Agent) (*exec.Cmd, error) { return launch.Task(s, t, a) })
+		return openAgent(func(a launch.Agent) (*exec.Cmd, error) { return launch.Task(s, t, a, command == "task start") })
 	case command == "task impact" && (len(pos) == 2 || len(pos) == 4):
 		return impact(s, pos, *agent, out)
 	case command == "task archive" && len(pos) == 2:
@@ -304,9 +352,8 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		if t.ChangesData {
-			fmt.Fprintf(out, "%s changes data. Continue? [y/N] ", t.Name)
-			if !strings.EqualFold(strings.TrimSpace(launch.ReadLine(in)), "y") {
-				return errors.New("canceled")
+			if err := confirm(t.Name+" changes data.", in, out); err != nil {
+				return err
 			}
 		}
 		return attached(cmd, nil, in, out)
@@ -368,6 +415,14 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		return s.SyncClone(pos[0], in, out)
 	default:
 		return errors.New("invalid command; see rock-candy help")
+	}
+	return nil
+}
+
+func confirm(warning string, in io.Reader, out io.Writer) error {
+	fmt.Fprint(out, warning+" Continue? [y/N] ")
+	if !strings.EqualFold(strings.TrimSpace(launch.ReadLine(in)), "y") {
+		return errors.New("canceled")
 	}
 	return nil
 }

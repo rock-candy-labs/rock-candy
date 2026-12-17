@@ -21,7 +21,7 @@ func taskFixture(t *testing.T) (*Store, Task) {
 	_, err = s.AddWorkspace("Two", "")
 	must(t, err)
 	must(t, s.Attach("two", "auth"))
-	task, err := s.AddTask("one", "Limit loans", "https://example.com/card")
+	task, err := s.AddTask("one", "Limit loans", "Up to 3 per user", "https://example.com/card")
 	must(t, err)
 	return s, task
 }

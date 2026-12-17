@@ -20,10 +20,48 @@ func taskItems(s *store.Store, workspace string) ([]Item, error) {
 	for _, t := range tasks {
 		items = append(items, Item{
 			Label: t.Title, Detail: cmp.Or(strings.Join(t.Projects, ", "), "no projects yet"),
-			Enter: Open(Task(workspace, t.ID)),
+			Enter: Open(Task(workspace, t.ID)), Remove: removeTask(s, t),
 		})
 	}
 	return items, err
+}
+
+// newTask asks for a task and opens it.
+func newTask(s *store.Store, workspace string) Effect {
+	id := ""
+	return Ask(Form{
+		Title:  "New task in " + workspace,
+		Fields: []string{"Title", "Description, in your words (optional)", "Card or document (optional)"},
+		Submit: func(v []string, _ io.Reader, _ io.Writer) error {
+			t, err := s.AddTask(workspace, v[0], v[1], v[2])
+			id = t.ID
+			return err
+		},
+		Done: func(m *Model) tea.Cmd { return Open(Task(workspace, id))(m) },
+	})
+}
+
+// pickWorkspace asks for a workspace: directly when there is only one.
+func pickWorkspace(workspaces []store.Workspace, use func(id string) Effect) Effect {
+	if len(workspaces) == 1 {
+		return use(workspaces[0].ID)
+	}
+	var items []Item
+	for _, w := range workspaces {
+		items = append(items, Item{Label: w.Name, Detail: w.Description, Enter: func(m *Model) tea.Cmd {
+			m.back()
+			return use(w.ID)(m)
+		}})
+	}
+	return Open(func(*store.Store) (Screen, error) {
+		return Screen{Title: "CHOOSE A WORKSPACE", Sections: []Section{{Title: "Workspaces", Empty: "None yet. Create one on the home screen.", Items: items}}}, nil
+	})
+}
+
+func removeTask(s *store.Store, t store.Task) Effect {
+	return confirm("Delete "+t.Title+" and its task folder? Branches that were not merged stay.", func() error {
+		return s.RemoveTask(t.Workspace, t.ID)
+	})
 }
 
 func Task(workspace, id string) View {
@@ -36,6 +74,9 @@ func Task(workspace, id string) View {
 		impacts, err := s.Impacts(t)
 		if err != nil {
 			return screen, err
+		}
+		if t.Description != "" {
+			screen.Sections = []Section{{Title: t.Description}}
 		}
 		var projects, affected []Item
 		for _, pid := range t.Projects {
@@ -53,21 +94,38 @@ func Task(workspace, id string) View {
 				Enter: Open(Impact(workspace, id, i)),
 			})
 		}
-		screen.Sections = []Section{{Title: "Projects", Empty: "None yet. Press p to add one with its worktree.", Items: projects}}
-		if len(affected) > 0 {
-			screen.Sections = append(screen.Sections, Section{Title: "Possible impact", Items: affected})
-		}
-		screen.Actions = []Action{
-			{"a", "agent", agentEffect(func(a launch.Agent) Effect {
+		open := func(start bool) Effect {
+			return agentEffect(func(a launch.Agent) Effect {
 				return Terminal(func(in io.Reader, out io.Writer) error {
 					if err := s.PrepareTask(t, in, out); err != nil {
 						return err
 					}
-					cmd, err := launch.Task(s, t, a)
+					cmd, err := launch.Task(s, t, a, start)
 					return runAgent(cmd, err, in, out)
 				})
-			})},
+			})
+		}
+		hint := "the agent begins to work"
+		if len(t.Projects) == 0 {
+			hint = "add projects first if the task changes code"
+		}
+		screen.Sections = append(screen.Sections, Section{Title: "Run", Items: []Item{
+			{Label: "Start", Detail: hint, Enter: open(true)},
+			{Label: "Open", Detail: "the agent has the context and waits for you", Enter: open(false)},
+		}})
+		screen.Sections = append(screen.Sections, Section{Title: "Projects", Empty: "None yet. Press p to add one with its worktree.", Items: projects})
+		if len(affected) > 0 {
+			screen.Sections = append(screen.Sections, Section{Title: "Possible impact", Items: affected})
+		}
+		screen.Actions = []Action{
+			{"a", "agent", open(false)},
 			{"p", "add project", Open(PickTaskProject(workspace, id))},
+			{"c", "edit", Ask(Form{
+				Title:  "Edit task (the branch name stays the same)",
+				Fields: []string{"Title", "Description", "Card or document"},
+				Values: []string{t.Title, t.Description, t.Source},
+				Submit: func(v []string, _ io.Reader, _ io.Writer) error { return s.EditTask(workspace, id, v[0], v[1], v[2]) },
+			})},
 			{"r", "refresh", Refresh},
 			{"x", "archive", Ask(Form{
 				Title:    "Archive? Clean worktrees are removed. Branches and unsaved changes stay.",
@@ -84,6 +142,24 @@ func Task(workspace, id string) View {
 			})},
 		}
 		return screen, nil
+	}
+}
+
+// ArchivedTasks lists the archived tasks, to reopen one.
+func ArchivedTasks(workspace string) View {
+	return func(s *store.Store) (Screen, error) {
+		screen := Screen{Title: "ARCHIVED TASKS", Subtitle: workspace}
+		tasks, err := s.ArchivedTasks(workspace)
+		var items []Item
+		for _, t := range tasks {
+			items = append(items, Item{Label: t.Title, Detail: strings.Join(t.Projects, ", "), Remove: removeTask(s, t), Enter: Ask(Form{
+				Title:  "Reopen " + t.Title + "?",
+				Submit: func([]string, io.Reader, io.Writer) error { return s.ReopenTask(workspace, t.ID) },
+				Done:   Back,
+			})})
+		}
+		screen.Sections = []Section{{Title: "Choose one to reopen", Empty: "None.", Items: items}}
+		return screen, err
 	}
 }
 

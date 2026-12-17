@@ -132,12 +132,12 @@ func TestContextCarriesRulesAndPointsToTheRest(t *testing.T) {
 	write(filepath.Join(s.KnowledgeDir(store.ProjectScope("auth")), "index.md"), "INDEX BODY")
 	write(filepath.Join(s.KnowledgeDir(store.WorkspaceScope("one")), "index.md"), "RELATIONS")
 
-	task := store.Task{ID: "t", Workspace: "one", Title: "T", Projects: []string{"auth"}}
+	task := store.Task{ID: "t", Workspace: "one", Title: "T", Description: "FREE TEXT", Projects: []string{"auth"}}
 	text, err := Context(s, "one", &task)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"./auth (worktree", "also used by: Two", "RELATIONS", "PROJECT RULE", "knowledge/index.md", "--from one/t"} {
+	for _, want := range []string{"FREE TEXT", "./auth (worktree", "also used by: Two", "RELATIONS", "PROJECT RULE", "knowledge/index.md", "--from one/t"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
@@ -148,7 +148,14 @@ func TestContextCarriesRulesAndPointsToTheRest(t *testing.T) {
 	if strings.Contains(text, "INDEX BODY") {
 		t.Error("the project's index should be linked, not included")
 	}
-	if _, err := Context(s, "", nil); err != nil {
-		t.Error(err)
+	// Without a task, a project's learnings are linked, not included.
+	for _, workspace := range []string{"one", ""} {
+		text, err := Context(s, workspace, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(text, s.LearningsFile(store.ProjectScope("auth"))) || strings.Contains(text, "PROJECT RULE") {
+			t.Errorf("workspace %q:\n%s", workspace, text)
+		}
 	}
 }
