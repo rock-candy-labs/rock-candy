@@ -50,6 +50,8 @@ Press `e` to write standards and the routine for the start, middle and end of a 
 
 ## Knowledge
 
+Repositories often have their own documentation for agents. Rock Candy looks for `AGENTS.md`, `CLAUDE.md`, `docs` and `knowledge` in each one. Press `o` on the home screen to add names used across your company, or in a workspace to add names used only there, such as `handbook` or `*/knowledge`. The lists add up. What is found is pointed to in every session, and a knowledge base built for the project refers to it instead of repeating it.
+
 A base is a short `index.md` plus small files by subject, with size limits that are checked when it is saved. Agents receive the workspace's index and open the rest only when needed. A base records the commit it was built from, shows when it is outdated and is updated from what changed. Press `f` in a project or workspace to fetch the remotes, since the status only knows what was already fetched.
 
 When you teach something, the agent suggests it as a learning. It waits on the home screen until you approve it for a project, a workspace or everything.

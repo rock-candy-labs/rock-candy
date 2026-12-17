@@ -42,6 +42,8 @@ type Workspace struct {
 	Description string   `yaml:"description,omitempty"`
 	Projects    []string `yaml:"projects,omitempty"`
 	Links       []Link   `yaml:"links,omitempty"`
+	// Docs are paths of documentation inside repositories, added to the defaults.
+	Docs []string `yaml:"docs,omitempty"`
 }
 
 type Store struct{ Root string }

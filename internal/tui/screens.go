@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func Home(s *store.Store) (Screen, error) {
@@ -80,6 +81,7 @@ func Home(s *store.Store) (Screen, error) {
 		})},
 		{"t", "add tool", Open(NewTool(""))},
 		{"e", "edit instructions", editInstructions(s, "")},
+		{"o", "docs folders", docsForm(s, "")},
 		{"i", "import workspace", Ask(Form{
 			Title:    "Import a shared workspace",
 			Fields:   []string{".zip file", "New name (optional)"},
@@ -160,6 +162,7 @@ func Workspace(id string) View {
 			})},
 			{"t", "add tool", Open(NewTool(id))},
 			{"e", "edit instructions", editInstructions(s, id)},
+			{"o", "docs folders", docsForm(s, id)},
 			{"c", "rename", Ask(Form{
 				Title:  "Rename workspace (its id stays " + id + ")",
 				Fields: []string{"Name", "Description"},
@@ -233,6 +236,7 @@ func Project(id string) View {
 			Subtitle: place(p) + "  " + cmp.Or(p.Remote, "no remote"),
 			Sections: []Section{
 				{Title: "Knowledge", Items: knowledgeItems(s, store.ProjectScope(id), "Knowledge base")},
+				{Title: "Documentation in the repository", Empty: "None found. Press o on the home or workspace screen to add folder names.", Items: docItems(s, p)},
 				{Title: "Used in", Empty: "No workspace.", Items: items},
 				{Title: "Worktree setup", Items: []Item{{
 					Label: cmp.Or(p.Setup, "None"), Detail: "runs in each new worktree",
@@ -284,6 +288,44 @@ func syncEffect(s *store.Store) Effect {
 			return nil
 		},
 	})
+}
+
+// docsForm edits the documentation paths that a scope adds to the defaults.
+func docsForm(s *store.Store, workspace string) Effect {
+	return func(m *Model) tea.Cmd {
+		current, err := s.DocsList(workspace)
+		if err != nil {
+			m.err = err
+			return nil
+		}
+		scope := "every workspace"
+		if workspace != "" {
+			scope = "this workspace"
+		}
+		return Ask(Form{
+			Title:  "Documentation folders for " + scope + ", besides " + strings.Join(store.DefaultDocs, ", ") + ". Use * as in */knowledge",
+			Fields: []string{"Paths, separated by commas"},
+			Values: []string{strings.Join(current, ", ")},
+			Submit: func(v []string, _ io.Reader, _ io.Writer) error {
+				return s.SetDocs(workspace, strings.Split(v[0], ","))
+			},
+		})(m)
+	}
+}
+
+func docItems(s *store.Store, p store.Project) []Item {
+	if p.Path == "" {
+		return nil
+	}
+	patterns, err := s.DocPatterns(p.ID, "")
+	if err != nil {
+		return nil
+	}
+	var items []Item
+	for _, f := range store.FindDocs(p.Path, patterns) {
+		items = append(items, Item{Label: f})
+	}
+	return items
 }
 
 func editInstructions(s *store.Store, workspace string) Effect {

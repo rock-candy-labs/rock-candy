@@ -197,6 +197,14 @@ func BuildKnowledge(s *store.Store, c store.Scope, a Agent) (cmd *exec.Cmd, done
 		fmt.Fprintf(&b, "Build the knowledge base of the project %s, in %s.\n", p.Name, dir)
 	}
 	fmt.Fprintf(&b, "The code is in %s. It is a temporary copy: read it, but do not change it or mention its path.\n", src)
+	patterns, err := s.DocPatterns(p.ID, "")
+	if err != nil {
+		done()
+		return nil, nil, err
+	}
+	if docs := store.FindDocs(src, patterns); len(docs) > 0 {
+		fmt.Fprintf(&b, "The repository already has documentation for agents: %s. Read it first. Agents also receive it in every task, so the base must not repeat it: point to it, check it against the code and add only what it lacks.\n", strings.Join(docs, ", "))
+	}
 	b.WriteString(format)
 	b.WriteString(`- index.md: what the project does in up to three sentences, how to run and test it, then the list of files.
 - Useful subjects, when they exist: contracts it offers, contracts it consumes, main flows, data, configuration, conventions.

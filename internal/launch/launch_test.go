@@ -131,13 +131,21 @@ func TestContextCarriesRulesAndPointsToTheRest(t *testing.T) {
 	write(s.LearningsFile(store.ProjectScope("auth")), "- PROJECT RULE")
 	write(filepath.Join(s.KnowledgeDir(store.ProjectScope("auth")), "index.md"), "INDEX BODY")
 	write(filepath.Join(s.KnowledgeDir(store.WorkspaceScope("one")), "index.md"), "RELATIONS")
+	write(filepath.Join(repo, "handbook", "x.md"), "x")
+	if err := s.SetDocs("one", []string{"handbook"}); err != nil {
+		t.Fatal(err)
+	}
 
 	task := store.Task{ID: "t", Workspace: "one", Title: "T", Description: "FREE TEXT", Projects: []string{"auth"}}
+	if err := os.MkdirAll(s.Worktree(task, "auth"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(s.Worktree(task, "auth"), "handbook", "x.md"), "x")
 	text, err := Context(s, "one", &task)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"FREE TEXT", "./auth (worktree", "also used by: Two", "RELATIONS", "PROJECT RULE", "knowledge/index.md", "--from one/t"} {
+	for _, want := range []string{"FREE TEXT", "docs: ./auth/handbook", "./auth (worktree", "also used by: Two", "RELATIONS", "PROJECT RULE", "knowledge/index.md", "--from one/t"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}

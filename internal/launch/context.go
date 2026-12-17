@@ -73,6 +73,11 @@ func Context(s *store.Store, workspace string, task *store.Task) (string, error)
 			place = "not on this machine"
 		}
 		fmt.Fprintf(&b, "- %s: %s", p.Name, place)
+		if root := projectRoot(s, p, task); root != "" {
+			if err := writeDocs(&b, s, p, w.ID, root, task != nil && slices.Contains(task.Projects, id)); err != nil {
+				return "", err
+			}
+		}
 		if index := s.Index(store.ProjectScope(id)); index != "" {
 			fmt.Fprintf(&b, "; index (%s): %s", s.KnowledgeStatus(store.ProjectScope(id)), index)
 		}
@@ -132,7 +137,7 @@ func Context(s *store.Store, workspace string, task *store.Task) (string, error)
 	}
 	fmt.Fprintf(&b, `
 ## Working here
-- Start from the indexes and open only the files they point to for the subject at hand.
+- Start from the indexes and the projects' docs, and open only the files they point to for the subject at hand.
 - A base marked current matches the main branch. Answer from it without checking the code again. Read code to change it, or when the base is outdated or does not have the answer.
 - Save documents about the workspace in %s. Documents about one project go in its repository.
 - When I teach or correct something that will matter in other tasks, suggest it in one short sentence:
@@ -174,6 +179,11 @@ func globalContext(s *store.Store) (string, error) {
 			place = "not on this machine"
 		}
 		fmt.Fprintf(&b, "- %s: %s", p.ID, place)
+		if p.Path != "" {
+			if err := writeDocs(&b, s, p, "", p.Path, false); err != nil {
+				return "", err
+			}
+		}
 		if index := s.Index(store.ProjectScope(p.ID)); index != "" {
 			fmt.Fprintf(&b, "; index (%s): %s", s.KnowledgeStatus(store.ProjectScope(p.ID)), index)
 		}
@@ -190,7 +200,7 @@ func globalContext(s *store.Store) (string, error) {
 	}
 	fmt.Fprintf(&b, `
 ## Working here
-- Start from the indexes and open only the files they point to for the subject at hand.
+- Start from the indexes and the projects' docs, and open only the files they point to for the subject at hand.
 - A base marked current matches the main branch. Answer from it without checking the code again. Read code to change it, or when the base is outdated or does not have the answer.
 - When planning a product, say which existing projects could be part of it and why.
 - When I teach or correct something that will matter later, suggest it in one short sentence:
@@ -198,6 +208,37 @@ func globalContext(s *store.Store) (string, error) {
   Other scopes: workspace:<id> or project:<id>. I approve it later.
 `, self())
 	return b.String(), nil
+}
+
+// projectRoot is where the agent sees the project: its worktree in a task,
+// otherwise its clone.
+func projectRoot(s *store.Store, p store.Project, task *store.Task) string {
+	if task != nil && slices.Contains(task.Projects, p.ID) {
+		return s.Worktree(*task, p.ID)
+	}
+	return p.Path
+}
+
+// writeDocs points to the documentation found in the repository, which the
+// agent should read before exploring code.
+func writeDocs(b *strings.Builder, s *store.Store, p store.Project, workspace, root string, inTask bool) error {
+	patterns, err := s.DocPatterns(p.ID, workspace)
+	if err != nil {
+		return err
+	}
+	found := store.FindDocs(root, patterns)
+	if len(found) == 0 {
+		return nil
+	}
+	for i, f := range found {
+		if inTask {
+			found[i] = "./" + p.ID + "/" + f
+		} else {
+			found[i] = filepath.Join(root, f)
+		}
+	}
+	fmt.Fprintf(b, "; docs: %s", strings.Join(found, ", "))
+	return nil
 }
 
 // pointToLearnings links a project's learnings instead of including them, since

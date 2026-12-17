@@ -39,6 +39,8 @@ const usage = `Usage: rock-candy opens the interface. Commands:
 
   agent [--workspace W]                                  opens an agent with context
   instructions [--workspace W]                           edits the instructions
+  docs [--workspace W]                                   shows the documentation paths
+  docs set [--workspace W] <path>...                     replaces them; none clears
 
   task add <workspace> <title> [--description D] [--source S] [--project P]...
   task list <workspace> [--archived]
@@ -164,6 +166,15 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		}
 		cmd, err := launch.Editor(path)
 		return attached(cmd, err, in, out)
+	case pos[0] == "docs" && len(pos) == 1:
+		paths, err := s.DocsList(*workspace)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "defaults\t%s\nadded\t%s\n", strings.Join(store.DefaultDocs, ", "), strings.Join(paths, ", "))
+		return nil
+	case pos[0] == "docs" && pos[1] == "set":
+		return s.SetDocs(*workspace, pos[2:])
 	case pos[0] == "learn" && len(pos) == 2:
 		n, err := s.Suggest(pos[1], *scope, *from)
 		if err != nil {

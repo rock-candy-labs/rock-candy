@@ -148,3 +148,33 @@ func TestRemoveTask(t *testing.T) {
 		t.Error("an empty branch stayed")
 	}
 }
+
+func TestDocsAddUpAcrossScopes(t *testing.T) {
+	s, _ := taskFixture(t)
+	p, err := s.Project("auth")
+	must(t, err)
+	for _, f := range []string{"AGENTS.md", "handbook/a.md", "svc/guides/b.md", "other/c.md"} {
+		put(t, filepath.Join(p.Path, f), "x")
+	}
+	refuses(t, s.SetDocs("", []string{"../outside"}), "inside the repository")
+	must(t, s.SetDocs("", []string{" handbook/ ", "handbook"}))
+	must(t, s.SetDocs("two", []string{"*/guides"}))
+
+	find := func(workspace string) string {
+		patterns, err := s.DocPatterns("auth", workspace)
+		must(t, err)
+		return strings.Join(FindDocs(p.Path, patterns), ",")
+	}
+	if got := find("one"); got != "AGENTS.md,handbook" {
+		t.Errorf("one: %s", got)
+	}
+	if got := find("two"); got != "AGENTS.md,handbook,svc/guides" {
+		t.Errorf("two: %s", got)
+	}
+	if got := find(""); got != "AGENTS.md,handbook,svc/guides" {
+		t.Errorf("all: %s", got)
+	}
+	if list, _ := s.DocsList(""); strings.Join(list, ",") != "handbook" {
+		t.Errorf("global list: %v", list)
+	}
+}
