@@ -133,9 +133,12 @@ func execute(run func(io.Reader, io.Writer) error) tea.Cmd {
 type frame struct {
 	view   View
 	cursor int
+	filter string // shows only the items that contain it
 }
 
 type Model struct {
+	searching     bool // typing a filter
+	search        textinput.Model
 	store         *store.Store
 	stack         []frame
 	screen        Screen
@@ -182,6 +185,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.form != nil {
 			return m, m.formKey(msg)
 		}
+		if m.searching {
+			return m, m.searchKey(msg)
+		}
 		return m, m.screenKey(msg.String())
 	default:
 		if m.form != nil && len(m.inputs) > 0 {
@@ -193,11 +199,45 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// searchKey edits the filter. Arrows still move, and enter runs the selected
+// item, so "/pay" and enter is enough to pick payments.
+func (m *Model) searchKey(msg tea.KeyMsg) tea.Cmd {
+	top := &m.stack[len(m.stack)-1]
+	switch msg.String() {
+	case "esc":
+		m.searching, top.filter = false, ""
+		m.refresh()
+		return nil
+	case "up", "down":
+		return m.screenKey(msg.String())
+	case "enter":
+		m.searching = false
+		return m.screenKey("enter")
+	}
+	var cmd tea.Cmd
+	m.search, cmd = m.search.Update(msg)
+	top.filter, top.cursor = m.search.Value(), 0
+	return cmd
+}
+
 func (m *Model) screenKey(key string) tea.Cmd {
 	top := &m.stack[len(m.stack)-1]
 	items := m.items()
 	var effect Effect
+	if key == "esc" && top.filter != "" { // the first esc clears the filter
+		top.filter = ""
+		m.refresh()
+		return nil
+	}
 	switch key {
+	case "/":
+		if m.screen.Text == "" {
+			m.searching = true
+			m.search = textinput.New()
+			m.search.Prompt = "/ "
+			m.search.SetValue(top.filter)
+			return m.search.Focus()
+		}
 	case "q":
 		return tea.Quit
 	case "esc":
@@ -377,9 +417,37 @@ func Preview(title string, build func() (string, error), run Effect) Effect {
 	}
 }
 
+// sections applies the filter. Sections without items, used as text, stay.
+func (m *Model) sections() []Section {
+	filter := strings.ToLower(m.stack[len(m.stack)-1].filter)
+	if filter == "" {
+		return m.screen.Sections
+	}
+	var out []Section
+	for _, s := range m.screen.Sections {
+		if len(s.Items) == 0 && s.Empty == "" {
+			out = append(out, s)
+			continue
+		}
+		var items []Item
+		for _, item := range s.Items {
+			if strings.Contains(strings.ToLower(item.Label+" "+item.Detail), filter) {
+				items = append(items, item)
+			}
+		}
+		if len(items) > 0 {
+			out = append(out, Section{Title: s.Title, Items: items})
+		}
+	}
+	if len(out) == 0 {
+		out = []Section{{Title: "No matches", Empty: "esc clears the search"}}
+	}
+	return out
+}
+
 func (m *Model) items() []Item {
 	var all []Item
-	for _, s := range m.screen.Sections {
+	for _, s := range m.sections() {
 		all = append(all, s.Items...)
 	}
 	return all
@@ -418,6 +486,13 @@ func (m *Model) View() string {
 		}
 	}
 	header := []string{titleStyle.Render(title), ""}
+	if top := m.stack[len(m.stack)-1]; m.form == nil && (m.searching || top.filter != "") {
+		line := dimStyle.Render("/ " + top.filter)
+		if m.searching {
+			line = m.search.View()
+		}
+		header = []string{titleStyle.Render(title), line, ""}
+	}
 	footer := []string{""}
 	for _, line := range wrap(help, m.width) {
 		footer = append(footer, dimStyle.Render(line))
@@ -482,7 +557,7 @@ func wrap(help string, width int) []string {
 func (m *Model) list() (lines []string, selected int) {
 	cursor := m.stack[len(m.stack)-1].cursor
 	n := 0
-	for i, s := range m.screen.Sections {
+	for i, s := range m.sections() {
 		if i > 0 {
 			lines = append(lines, "")
 		}
@@ -520,8 +595,14 @@ func (m *Model) help() string {
 			keys = append(keys, "v preview")
 		}
 	}
+	if m.searching {
+		return "type to filter  ↑↓ move  enter open  esc clear"
+	}
 	for _, a := range m.screen.Actions {
 		keys = append(keys, a.Key+" "+a.Label)
+	}
+	if len(m.items()) > 5 || m.stack[len(m.stack)-1].filter != "" {
+		keys = append(keys, "/ search")
 	}
 	if len(m.stack) > 1 {
 		keys = append(keys, "esc back")

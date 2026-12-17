@@ -319,3 +319,35 @@ func TestPickSeveralProjects(t *testing.T) {
 		t.Errorf("projects = %v", w.Projects)
 	}
 }
+
+func TestSearchFiltersAnyList(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	folder := t.TempDir()
+	for _, name := range []string{"payments", "pay-gateway", "auth", "catalog", "loans", "events"} {
+		if err := exec.Command("git", "init", "-q", filepath.Join(folder, name)).Run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.AddProjects(folder, "", strings.NewReader(""), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Workspace("one"))
+	press(m, "p", "/", "p", "a", "y")
+	if strings.Contains(m.View(), "auth") || !strings.Contains(m.View(), "pay-gateway") {
+		t.Fatalf("not filtered:\n%s", m.View())
+	}
+	press(m, "down", "enter") // runs the second match and leaves typing
+	if w, _ := s.Workspace("one"); len(w.Projects) != 1 || w.Projects[0] != "payments" {
+		t.Errorf("projects = %v", w.Projects)
+	}
+	see(t, m, "/ pay")
+	press(m, "/", "x", "y", "z")
+	see(t, m, "No matches")
+	press(m, "esc")
+	see(t, m, "auth")
+	press(m, "esc") // without a filter, esc goes back
+	see(t, m, "ONE")
+}

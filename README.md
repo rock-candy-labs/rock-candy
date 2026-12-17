@@ -18,8 +18,9 @@ It needs git and at least one agent. To try it with fictional data, run `scripts
 
 1. Press `p` to register projects. A folder with several repositories inside registers them all. Press `n` to create a workspace.
 2. Open the workspace and press `p` to add projects, pressing enter on each one, then `l` for documents and links.
-3. Open each project and build its knowledge base, then build the workspace's.
-4. Press `n` in the workspace, or `c` on the home screen, to create a task. Add its projects with `p` and choose how to run it.
+3. Press `/` on any list to search it. Enter opens the selected match.
+4. Open each project and build its knowledge base, then build the workspace's.
+5. Press `n` in the workspace, or `c` on the home screen, to create a task. Add its projects with `p` and choose how to run it.
 
 Press `a` on the home screen or in a workspace to ask questions and plan without a task.
 
