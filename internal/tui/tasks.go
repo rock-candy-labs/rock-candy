@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -94,31 +95,33 @@ func Task(workspace, id string) View {
 				Enter: Open(Impact(workspace, id, i)),
 			})
 		}
-		open := func(start bool) Effect {
+		open := func(mode launch.Mode) Effect {
 			return agentEffect(func(a launch.Agent) Effect {
 				return Terminal(func(in io.Reader, out io.Writer) error {
 					if err := s.PrepareTask(t, in, out); err != nil {
 						return err
 					}
-					cmd, err := launch.Task(s, t, a, start)
+					cmd, err := launch.Task(s, t, a, mode)
 					return runAgent(cmd, err, in, out)
 				})
 			})
 		}
-		hint := "the agent begins to work"
-		if len(t.Projects) == 0 {
-			hint = "add projects first if the task changes code"
+		var run []Item
+		for _, mode := range launch.Modes {
+			run = append(run, Item{Label: mode.Name, Detail: mode.Detail, Enter: open(mode)})
 		}
-		screen.Sections = append(screen.Sections, Section{Title: "Run", Items: []Item{
-			{Label: "Start", Detail: hint, Enter: open(true)},
-			{Label: "Open", Detail: "the agent has the context and waits for you", Enter: open(false)},
-		}})
-		screen.Sections = append(screen.Sections, Section{Title: "Projects", Empty: "None yet. Press p to add one with its worktree.", Items: projects})
+		run = append(run, Item{Label: "Just open", Detail: "the agent has the context and waits for you", Enter: open(launch.Mode{})})
+		plan := filepath.Join(s.TaskDir(t), "plan.md")
+		if _, err := os.Stat(plan); err == nil {
+			run = append(run, Item{Label: "Read or edit the plan", Detail: plan, Enter: editFile(plan)})
+		}
+		screen.Sections = append(screen.Sections, Section{Title: "Run", Items: run})
+		screen.Sections = append(screen.Sections, Section{Title: "Projects", Empty: "None yet. Press p to add the ones this task changes.", Items: projects})
 		if len(affected) > 0 {
 			screen.Sections = append(screen.Sections, Section{Title: "Possible impact", Items: affected})
 		}
 		screen.Actions = []Action{
-			{"a", "agent", open(false)},
+			{"a", "agent", open(launch.Mode{})},
 			{"p", "add project", Open(PickTaskProject(workspace, id))},
 			{"c", "edit", Ask(Form{
 				Title:  "Edit task (the branch name stays the same)",

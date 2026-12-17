@@ -167,7 +167,8 @@ func TestNewTaskFromHomeRunsTheAgent(t *testing.T) {
 	m := New(s, Home)
 	press(m, "c", "down", "enter", "Only text", "enter", "enter", "enter")
 	see(t, m, "ONLY TEXT")
-	see(t, m, "> Start")
+	see(t, m, "> Plan ")
+	see(t, m, "Plan and execute")
 
 	task, err := s.Task("two", "only-text")
 	if err != nil {
@@ -176,14 +177,14 @@ func TestNewTaskFromHomeRunsTheAgent(t *testing.T) {
 	if err := s.PrepareTask(task, strings.NewReader(""), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	cmd, err := launch.Task(s, task, launch.Agents[0], true)
+	cmd, err := launch.Task(s, task, launch.Agents[0], launch.Modes[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(log); !strings.HasPrefix(string(got), "Start this task") || !strings.Contains(string(got), "tasks/two/only-text") {
+	if got, _ := os.ReadFile(log); !strings.HasPrefix(string(got), "Plan this task and do not change any code") || !strings.Contains(string(got), "tasks/two/only-text") {
 		t.Errorf("agent got %q", got)
 	}
 }

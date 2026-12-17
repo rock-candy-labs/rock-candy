@@ -19,13 +19,20 @@ It needs git and at least one agent. To try it with fictional data, run `scripts
 1. Press `p` to register projects and `n` to create a workspace.
 2. Open the workspace and press `p` to add projects, `l` for documents and links.
 3. Open each project and build its knowledge base, then build the workspace's.
-4. Press `n` in the workspace, or `c` on the home screen, to create a task. Add its projects with `p` and choose **Start**.
+4. Press `n` in the workspace, or `c` on the home screen, to create a task. Add its projects with `p` and choose how to run it.
 
 Press `a` on the home screen or in a workspace to ask questions and plan without a task.
 
 ## Tasks
 
-A task needs only a title. Describe it in your own words, point to a card or document, or both. **Start** opens the agent already working on it; **Open** gives it the same context and waits for you. Leaving the agent returns to Rock Candy, and you can open the task again at any time.
+A task needs only a title. Describe it in your own words, point to a card or document, or both. Then choose what you expect from the agent this time:
+
+- **Plan:** writes `plan.md` in the task's folder and changes no code. You can edit the plan before executing.
+- **Plan and execute:** writes the plan and works on it.
+- **Execute:** goes straight to work, following `plan.md` if it exists.
+- **Just open:** has the same context and waits for you.
+
+Your instructions still apply to all of them. Leaving the agent returns to Rock Candy, and you can open the task again at any time.
 
 Each project of a task gets a git worktree on the branch `task/<name>`, created from the remote's main branch, so tasks never share a working folder. Ignored files such as `.env` do not come along; set a setup command in the project to copy them:
 

@@ -76,9 +76,33 @@ func withContext(s *store.Store, a Agent, workspace, prompt string, extra ...str
 	return session(s, a, workspace, dir, prompt, extra...)
 }
 
-// Task opens an agent in the task's folder. With start, the agent begins to work
-// at once; otherwise it waits for the person. Call PrepareTask before.
-func Task(s *store.Store, t store.Task, a Agent, start bool) (*exec.Cmd, error) {
+// Mode is what the person expects from the agent this time. It asks, it does not
+// enforce: the agent's own permissions still apply.
+type Mode struct{ ID, Name, Detail, prompt string }
+
+// Modes are the ways to start a task. The plan is saved in the task's folder, so
+// planning and executing can happen in different sessions, or agents.
+var Modes = []Mode{
+	{"plan", "Plan", "writes plan.md and changes no code",
+		"Plan this task and do not change any code. Save the plan in plan.md, in this folder, updating it if it exists. Include the steps by project, the risks and how to validate. Then show me a summary and wait."},
+	{"both", "Plan and execute", "writes plan.md, then works on it",
+		"Plan this task, save the plan in plan.md, in this folder, and show me a summary. Then execute it, without waiting for approval unless your instructions ask for it. If something makes the plan wrong, update plan.md and tell me."},
+	{"execute", "Execute", "goes straight to work, following plan.md if it exists",
+		"Execute this task. If plan.md exists in this folder, follow it. Otherwise go straight to work: I chose to skip planning this time, even if your instructions ask for a plan."},
+}
+
+func FindMode(id string) (Mode, error) {
+	for _, m := range Modes {
+		if m.ID == id {
+			return m, nil
+		}
+	}
+	return Mode{}, fmt.Errorf("invalid mode %q; use plan, both or execute", id)
+}
+
+// Task opens an agent in the task's folder. With an empty mode, it waits for the
+// person. Call PrepareTask before.
+func Task(s *store.Store, t store.Task, a Agent, mode Mode) (*exec.Cmd, error) {
 	content, err := Context(s, t.Workspace, &t)
 	if err != nil {
 		return nil, err
@@ -86,9 +110,9 @@ func Task(s *store.Store, t store.Task, a Agent, start bool) (*exec.Cmd, error) 
 	if err := writeContext(s.TaskDir(t), content); err != nil {
 		return nil, err
 	}
-	prompt := ""
-	if start {
-		prompt = "Start this task, following the instructions you were given for it."
+	prompt := mode.prompt
+	if prompt != "" {
+		prompt += " Follow the other instructions you were given."
 	}
 	return session(s, a, t.Workspace, s.TaskDir(t), prompt)
 }

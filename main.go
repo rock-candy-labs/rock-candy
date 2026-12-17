@@ -43,7 +43,7 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   task add <workspace> <title> [--description D] [--source S] [--project P]...
   task list <workspace> [--archived]
   task edit <workspace> <task> [--title T] [--description D] [--source S]
-  task start <workspace> <task>                          the agent begins to work
+  task start <workspace> <task> [--mode plan|both|execute]   default: both
   task open <workspace> <task>                           the agent waits for you
   task impact <workspace> <task> [<project> <workspace>] lists, or analyzes one
   task archive <workspace> <task>
@@ -100,6 +100,7 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 	from := flags.String("from", "", "")
 	commit := flags.String("commit", "", "")
 	archived := flags.Bool("archived", false, "")
+	modeID := flags.String("mode", "both", "")
 	var projects []string
 	flags.Func("project", "", func(v string) error { projects = append(projects, v); return nil })
 	tool := store.NewTool{}
@@ -302,10 +303,16 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		if err != nil {
 			return err
 		}
+		var mode launch.Mode
+		if command == "task start" {
+			if mode, err = launch.FindMode(*modeID); err != nil {
+				return err
+			}
+		}
 		if err := s.PrepareTask(t, in, out); err != nil {
 			return err
 		}
-		return openAgent(func(a launch.Agent) (*exec.Cmd, error) { return launch.Task(s, t, a, command == "task start") })
+		return openAgent(func(a launch.Agent) (*exec.Cmd, error) { return launch.Task(s, t, a, mode) })
 	case command == "task impact" && (len(pos) == 2 || len(pos) == 4):
 		return impact(s, pos, *agent, out)
 	case command == "task archive" && len(pos) == 2:
