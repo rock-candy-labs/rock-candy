@@ -39,6 +39,7 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   link add <workspace> <address|file> [--title T]
 
   agent [--workspace W]                                  opens an agent with context
+  trust [on|off]                                         lets agents open Rock Candy folders without asking
   instructions [--workspace W]                           edits the instructions
   docs [--workspace W]                                   shows the documentation paths
   docs set [--workspace W] <path>...                     replaces them; none clears
@@ -158,6 +159,24 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		return s.Sync(in, out)
 	case pos[0] == "agent" && len(pos) == 1:
 		return openAgent(func(a launch.Agent) (*exec.Cmd, error) { return launch.Workspace(s, *workspace, a) })
+	case pos[0] == "trust" && len(pos) <= 2:
+		switch {
+		case len(pos) == 1:
+			allowed, answered, err := s.Trust()
+			state := "off"
+			if allowed {
+				state = "on"
+			} else if !answered {
+				state = "off (not chosen yet)"
+			}
+			fmt.Fprintln(out, "trust: "+state)
+			return err
+		case pos[1] == "on":
+			return launch.EnableTrust(s)
+		case pos[1] == "off":
+			return launch.DisableTrust(s)
+		}
+		return errors.New("use trust on or trust off")
 	case pos[0] == "instructions" && len(pos) == 1:
 		if *workspace != "" {
 			if _, err := s.Workspace(*workspace); err != nil {

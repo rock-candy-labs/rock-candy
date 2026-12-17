@@ -265,13 +265,14 @@ func section(s Section, width, cursor int) (lines []string, selected int) {
 	if len(s.Items) == 0 {
 		rows = append(rows, "  "+dimStyle.Italic(true).Render(ansi.Truncate(s.Empty, inner-2, "…")))
 	}
-	labels, details := 0, false
+	// Labels take what the details leave, and at least about half the row.
+	labels, details := 0, 0
 	for _, item := range s.Items {
 		labels = max(labels, lipgloss.Width(item.Label))
-		details = details || item.Detail != ""
+		details = max(details, lipgloss.Width(item.Detail)+2) // a symbol may come first
 	}
-	if details {
-		labels = min(labels, (inner-2)*11/20)
+	if details > 2 {
+		labels = min(labels, max(inner-4-details, (inner-2)*11/20))
 	}
 	for i, item := range s.Items {
 		if i == cursor {

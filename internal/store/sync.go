@@ -15,6 +15,12 @@ import (
 type local struct {
 	Projects  map[string]string `yaml:"projects,omitempty"`  // id -> folder
 	Documents map[string]string `yaml:"documents,omitempty"` // workspace/docs/file -> original
+	// Trust says whether agents may open Rock Candy folders without asking
+	// to trust each one; empty until the person answers.
+	Trust *bool `yaml:"trust_agents,omitempty"`
+	// Trusted lists the folders written to each agent's settings, so that
+	// turning trust off removes them and nothing else.
+	Trusted map[string][]string `yaml:"trusted,omitempty"`
 }
 
 // The agent files are generated with this machine's paths on each launch.

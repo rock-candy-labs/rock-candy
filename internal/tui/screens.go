@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
 	"github.com/GuilhermeCaruso/rock-candy/internal/store"
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -37,6 +38,14 @@ func Home(s *store.Store) (Screen, error) {
 	for _, w := range workspaces {
 		wItems = append(wItems, Item{Label: w.Name, Detail: count(len(w.Projects), "project"), Enter: Open(Workspace(w.ID)),
 			Remove: confirm("Delete "+w.Name+" with its tasks, documents, tools and knowledge? Repositories stay.", func() error { return s.RemoveWorkspace(w.ID) })})
+	}
+	// Until the person answers, offer to stop the agents' folder questions.
+	if _, answered, _ := s.Trust(); !answered && len(launch.Installed()) > 0 {
+		screen.Sections = append(screen.Sections, Section{Title: "Setup", Items: []Item{{
+			Label: "Stop agents asking to trust each folder", Detail: "enter to choose",
+			Enter:  trustForm(s),
+			Remove: confirm("Keep the agents asking? g on this screen changes it later.", func() error { return s.SetTrust(false) }),
+		}}})
 	}
 	// These two appear only when there is something in them.
 	if len(inbox) > 0 {
@@ -71,6 +80,7 @@ func Home(s *store.Store) (Screen, error) {
 		{"Agent", []Action{
 			{"v", "preview agent context", workspacePreview(s, "")},
 			{"e", "edit global instructions", editInstructions(s, "")},
+			trustAction(s),
 		}},
 		{"Register", []Action{
 			{"p", "register project", registerProject(s)},
@@ -117,6 +127,24 @@ func GlobalTools(s *store.Store) (Screen, error) {
 	screen.Sections = []Section{{Title: "Tools", Empty: "None yet. Press t to add one.", Items: tools}}
 	screen.Actions = []Action{{"t", "add tool", Open(NewTool(""))}}
 	return screen, err
+}
+
+// trustForm explains what trusting the folders does before turning it on.
+func trustForm(s *store.Store) Effect {
+	return Ask(Form{
+		Title: "Add ~/.rock-candy and your projects to Claude Code's settings.json, and trust in Codex's config.toml each folder it opens? " +
+			"Their settings and hooks then run without asking. Turning it off removes only what was added.",
+		Submit: func([]string, io.Reader, io.Writer) error { return launch.EnableTrust(s) },
+	})
+}
+
+func trustAction(s *store.Store) Action {
+	if allowed, _, _ := s.Trust(); allowed {
+		return Action{"g", "stop allowing agents in Rock Candy folders", confirm(
+			"Stop allowing? What Rock Candy added to the agents' settings is removed, and they ask again.",
+			func() error { return launch.DisableTrust(s) })}
+	}
+	return Action{"g", "allow agents in Rock Candy folders", trustForm(s)}
 }
 
 func registerProject(s *store.Store) Effect {

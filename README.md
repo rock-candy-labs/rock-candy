@@ -22,7 +22,11 @@ It needs git and at least one agent. To try it with fictional data, run `scripts
 4. Open each project and build its knowledge base, then build the workspace's.
 5. Press `n` in the workspace, or `c` on the home screen, to create a task. Add its projects with `p` and choose how to run it.
 
-Press `a` on the home screen or in a workspace to ask questions and plan without a task.
+Press `a` on the home screen or in a workspace to ask questions and plan without a task. Press `?` on any screen to see every key.
+
+### Agents asking to trust each folder
+
+Claude Code and Codex ask to trust each folder they open, and Rock Candy opens many: each repository and each new task. The home screen offers to stop this, or run `rock-candy trust on`. Rock Candy then adds its data folder and your projects to `permissions.additionalDirectories` in `~/.claude/settings.json`, and marks as trusted in `~/.codex/config.toml` each folder Codex opens in. Projects and tasks created later are added when an agent opens on them. Trusted folders run their own agent settings and hooks without asking, so leave it off for repositories you do not know. `rock-candy trust off`, or `g` on the home screen, removes only what Rock Candy added.
 
 ## Tasks
 

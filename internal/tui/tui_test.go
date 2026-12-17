@@ -402,3 +402,32 @@ func TestDescriptionTakesSeveralLines(t *testing.T) {
 	}
 	see(t, m, "ctrl+s save")
 }
+
+func TestOfferToTrustFoldersUntilAnswered(t *testing.T) {
+	bin, conf := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CLAUDE_CONFIG_DIR", conf)
+	s := &store.Store{Root: t.TempDir()}
+	m := New(s, Home)
+	see(t, m, "Stop agents asking to trust each folder")
+
+	press(m, "enter", "enter") // explain, then turn on
+	if allowed, _, _ := s.Trust(); !allowed {
+		t.Fatal("trust is still off")
+	}
+	if data, _ := os.ReadFile(filepath.Join(conf, "settings.json")); !strings.Contains(string(data), s.Root) {
+		t.Errorf("settings.json:\n%s", data)
+	}
+	if strings.Contains(m.View(), "Stop agents asking") {
+		t.Error("the offer stays after the answer")
+	}
+	press(m, "?")
+	see(t, m, "stop allowing agents")
+	press(m, "esc", "g", "enter")
+	if allowed, answered, _ := s.Trust(); allowed || !answered {
+		t.Error("g did not turn trust off")
+	}
+}

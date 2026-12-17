@@ -41,10 +41,13 @@ func session(s *store.Store, a Agent, workspace, dir, prompt string, extra ...st
 		}
 		dirs = append(dirs, p.Path, s.KnowledgeDir(store.ProjectScope(id)))
 	}
-	return agentCommand(a, dir, prompt, dirs), nil
+	return agentCommand(s, a, dir, prompt, dirs)
 }
 
-func agentCommand(a Agent, dir, prompt string, dirs []string) *exec.Cmd {
+func agentCommand(s *store.Store, a Agent, dir, prompt string, dirs []string) (*exec.Cmd, error) {
+	if err := Allow(s, a, dir, dirs); err != nil {
+		return nil, err
+	}
 	var args []string
 	if prompt != "" {
 		args = append(args, prompt)
@@ -56,7 +59,7 @@ func agentCommand(a Agent, dir, prompt string, dirs []string) *exec.Cmd {
 	}
 	cmd := exec.Command(a.ID, args...)
 	cmd.Dir = dir
-	return cmd
+	return cmd, nil
 }
 
 // Workspace opens an agent on a workspace, or on everything when empty.
@@ -217,7 +220,8 @@ func BuildKnowledge(s *store.Store, c store.Scope, a Agent) (cmd *exec.Cmd, done
 		if err != nil {
 			return nil, nil, err
 		}
-		return agentCommand(a, dir, prompt, dirs), func() {}, nil
+		cmd, err := agentCommand(s, a, dir, prompt, dirs)
+		return cmd, func() {}, err
 	}
 	if c.Kind != "project" {
 		return nil, nil, errors.New("only projects and workspaces have a base to build")
@@ -252,7 +256,12 @@ func BuildKnowledge(s *store.Store, c store.Scope, a Agent) (cmd *exec.Cmd, done
 - Check in the code what the repository's documentation says. Note a divergence as "Outdated doc: ...".
 `)
 	fmt.Fprintf(&b, "When done, run: %s knowledge finish %s --commit %s\nIf it reports problems, fix them and run it again.\n", self(), c, commit)
-	return agentCommand(a, dir, b.String(), []string{src}), done, nil
+	cmd, err = agentCommand(s, a, dir, b.String(), []string{src})
+	if err != nil {
+		done()
+		return nil, nil, err
+	}
+	return cmd, done, nil
 }
 
 // format holds the rules shared by every base.
