@@ -1,0 +1,400 @@
+// Package tui renders declarative screens. To add or change a screen, edit
+// screens.go: a screen only describes sections, items and actions. This file
+// handles drawing, navigation and forms for all of them.
+package tui
+
+import (
+	"io"
+	"strings"
+
+	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+// View describes a screen from the stored data. It runs again after each change.
+type View func(*store.Store) (Screen, error)
+
+type Screen struct {
+	Title    string
+	Subtitle string
+	Sections []Section
+	Actions  []Action
+}
+
+type Section struct {
+	Title string
+	Empty string
+	Items []Item
+}
+
+type Item struct {
+	Label  string
+	Detail string
+	Enter  Effect
+	Remove Effect
+}
+
+type Action struct {
+	Key   string
+	Label string
+	Do    Effect
+}
+
+// Form asks for values. Without fields it is a yes/no confirmation.
+type Form struct {
+	Title  string
+	Fields []string
+	Submit func(values []string, in io.Reader, out io.Writer) error
+	// Terminal reports whether Submit needs the real terminal, as git clone does.
+	Terminal func(values []string) bool
+	// Done runs after Submit works, for example to leave the screen.
+	Done Effect
+}
+
+// Effect is what a key does.
+type Effect func(*Model) tea.Cmd
+
+func Open(v View) Effect {
+	return func(m *Model) tea.Cmd {
+		m.stack = append(m.stack, frame{view: v})
+		m.refresh()
+		return nil
+	}
+}
+
+func Ask(f Form) Effect {
+	return func(m *Model) tea.Cmd {
+		m.form = &f
+		m.inputs = nil
+		for _, label := range f.Fields {
+			in := textinput.New()
+			in.Prompt = label + ": "
+			m.inputs = append(m.inputs, in)
+		}
+		return m.focus(0)
+	}
+}
+
+// Back leaves the current screen.
+func Back(m *Model) tea.Cmd {
+	m.back()
+	return nil
+}
+
+// Refresh reads the data again.
+func Refresh(m *Model) tea.Cmd {
+	m.refresh()
+	return nil
+}
+
+// Save runs a change, then goes back one screen when it works.
+func Save(change func() error) Effect {
+	return func(m *Model) tea.Cmd {
+		if m.err = change(); m.err == nil {
+			m.back()
+		}
+		return nil
+	}
+}
+
+// Terminal hands the screen to a function that needs it, such as an editor.
+func Terminal(run func(in io.Reader, out io.Writer) error) Effect {
+	return func(*Model) tea.Cmd { return execute(run) }
+}
+
+func execute(run func(io.Reader, io.Writer) error) tea.Cmd {
+	return tea.Exec(&terminalJob{run: run}, func(err error) tea.Msg { return submitted{err} })
+}
+
+type frame struct {
+	view   View
+	cursor int
+}
+
+type Model struct {
+	store         *store.Store
+	stack         []frame
+	screen        Screen
+	form          *Form
+	inputs        []textinput.Model
+	focused       int
+	err           error
+	width, height int
+}
+
+func New(s *store.Store, first View) *Model {
+	m := &Model{store: s, stack: []frame{{view: first}}}
+	m.refresh()
+	return m
+}
+
+func Run(s *store.Store) error {
+	_, err := tea.NewProgram(New(s, Home), tea.WithAltScreen()).Run()
+	return err
+}
+
+type submitted struct{ err error }
+
+func (m *Model) Init() tea.Cmd { return nil }
+
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+	case submitted:
+		if m.err = msg.err; m.err == nil {
+			form := m.form
+			m.form = nil
+			m.refresh()
+			if form != nil && form.Done != nil {
+				return m, form.Done(m)
+			}
+		}
+	case tea.KeyMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+		m.err = nil
+		if m.form != nil {
+			return m, m.formKey(msg)
+		}
+		return m, m.screenKey(msg.String())
+	default:
+		if m.form != nil && len(m.inputs) > 0 {
+			var cmd tea.Cmd
+			m.inputs[m.focused], cmd = m.inputs[m.focused].Update(msg)
+			return m, cmd
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) screenKey(key string) tea.Cmd {
+	top := &m.stack[len(m.stack)-1]
+	items := m.items()
+	var effect Effect
+	switch key {
+	case "q":
+		return tea.Quit
+	case "esc":
+		m.back()
+	case "up", "k":
+		top.cursor = max(top.cursor-1, 0)
+	case "down", "j":
+		top.cursor = max(min(top.cursor+1, len(items)-1), 0)
+	case "enter":
+		if len(items) > 0 {
+			effect = items[top.cursor].Enter
+		}
+	case "d":
+		if len(items) > 0 {
+			effect = items[top.cursor].Remove
+		}
+	default:
+		for _, a := range m.screen.Actions {
+			if a.Key == key {
+				effect = a.Do
+			}
+		}
+	}
+	if effect == nil {
+		return nil
+	}
+	return effect(m)
+}
+
+func (m *Model) formKey(msg tea.KeyMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc":
+		m.form = nil
+		return nil
+	case "tab", "down":
+		return m.focus(m.focused + 1)
+	case "shift+tab", "up":
+		return m.focus(m.focused - 1)
+	case "enter":
+		if m.focused < len(m.inputs)-1 {
+			return m.focus(m.focused + 1)
+		}
+		return m.submit()
+	}
+	if len(m.inputs) == 0 {
+		return nil
+	}
+	var cmd tea.Cmd
+	m.inputs[m.focused], cmd = m.inputs[m.focused].Update(msg)
+	return cmd
+}
+
+func (m *Model) submit() tea.Cmd {
+	form := *m.form
+	values := make([]string, len(m.inputs))
+	for i, in := range m.inputs {
+		values[i] = in.Value()
+	}
+	if form.Terminal != nil && form.Terminal(values) {
+		return execute(func(in io.Reader, out io.Writer) error { return form.Submit(values, in, out) })
+	}
+	err := form.Submit(values, strings.NewReader(""), io.Discard)
+	return func() tea.Msg { return submitted{err} }
+}
+
+func (m *Model) focus(i int) tea.Cmd {
+	m.focused = 0
+	if len(m.inputs) == 0 {
+		return nil
+	}
+	m.focused = (i + len(m.inputs)) % len(m.inputs)
+	for j := range m.inputs {
+		m.inputs[j].Blur()
+	}
+	return m.inputs[m.focused].Focus()
+}
+
+func (m *Model) back() {
+	if len(m.stack) > 1 {
+		m.stack = m.stack[:len(m.stack)-1]
+	}
+	m.refresh()
+}
+
+func (m *Model) refresh() {
+	top := &m.stack[len(m.stack)-1]
+	screen, err := top.view(m.store)
+	if err != nil {
+		m.err = err
+	}
+	m.screen = screen
+	top.cursor = max(min(top.cursor, len(m.items())-1), 0)
+}
+
+func (m *Model) items() []Item {
+	var all []Item
+	for _, s := range m.screen.Sections {
+		all = append(all, s.Items...)
+	}
+	return all
+}
+
+var (
+	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Light: "162", Dark: "212"})
+	headStyle  = lipgloss.NewStyle().Bold(true)
+	dimStyle   = lipgloss.NewStyle().Faint(true)
+	errStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+)
+
+func (m *Model) View() string {
+	title := m.screen.Title
+	if m.screen.Subtitle != "" {
+		title += dimStyle.Render("  " + m.screen.Subtitle)
+	}
+	body, selected := m.list()
+	help := m.help()
+	if m.form != nil {
+		title, body, selected = m.form.Title, nil, 0
+		for _, in := range m.inputs {
+			body = append(body, in.View())
+		}
+		help = "enter confirm  esc cancel"
+	}
+	header := []string{titleStyle.Render(title), ""}
+	footer := []string{""}
+	for _, line := range wrap(help, m.width) {
+		footer = append(footer, dimStyle.Render(line))
+	}
+	if m.err != nil {
+		footer = append([]string{"", errStyle.Render(m.err.Error())}, footer...)
+	}
+	// Keep the selected line visible when the list is taller than the window.
+	if room := m.height - len(header) - len(footer); m.height > 0 && len(body) > max(room, 1) {
+		room = max(room, 1)
+		start := min(max(selected-room/2, 0), len(body)-room)
+		body = body[start : start+room]
+	}
+	lines := append(append(header, body...), footer...)
+	if m.width > 0 {
+		for i, line := range lines {
+			lines[i] = lipgloss.NewStyle().MaxWidth(m.width).Render(line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// wrap breaks the shortcuts between keys, never inside one.
+func wrap(help string, width int) []string {
+	lines := []string{""}
+	for _, key := range strings.Split(help, "  ") {
+		last := &lines[len(lines)-1]
+		switch {
+		case *last == "":
+			*last = key
+		case width > 0 && lipgloss.Width(*last+"  "+key) > width:
+			lines = append(lines, key)
+		default:
+			*last += "  " + key
+		}
+	}
+	return lines
+}
+
+// list returns the body lines and the index of the selected one.
+func (m *Model) list() (lines []string, selected int) {
+	cursor := m.stack[len(m.stack)-1].cursor
+	n := 0
+	for i, s := range m.screen.Sections {
+		if i > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, headStyle.Render(s.Title))
+		labels := 0
+		for _, item := range s.Items {
+			labels = max(labels, lipgloss.Width(item.Label))
+		}
+		if len(s.Items) == 0 && s.Empty != "" {
+			lines = append(lines, dimStyle.Render("  "+s.Empty))
+		}
+		for _, item := range s.Items {
+			mark, label := "  ", item.Label+strings.Repeat(" ", labels-lipgloss.Width(item.Label))
+			if n == cursor {
+				mark, label, selected = "> ", headStyle.Render(label), len(lines)
+			}
+			lines = append(lines, mark+label+"  "+dimStyle.Render(item.Detail))
+			n++
+		}
+	}
+	return lines, selected
+}
+
+func (m *Model) help() string {
+	var keys []string
+	if items := m.items(); len(items) > 0 {
+		item := items[m.stack[len(m.stack)-1].cursor]
+		if item.Enter != nil {
+			keys = append(keys, "enter open")
+		}
+		if item.Remove != nil {
+			keys = append(keys, "d remove")
+		}
+	}
+	for _, a := range m.screen.Actions {
+		keys = append(keys, a.Key+" "+a.Label)
+	}
+	if len(m.stack) > 1 {
+		keys = append(keys, "esc back")
+	}
+	return strings.Join(append(keys, "q quit"), "  ")
+}
+
+// terminalJob lends the real terminal to a function.
+type terminalJob struct {
+	run func(io.Reader, io.Writer) error
+	in  io.Reader
+	out io.Writer
+}
+
+func (j *terminalJob) Run() error            { return j.run(j.in, j.out) }
+func (j *terminalJob) SetStdin(r io.Reader)  { j.in = r }
+func (j *terminalJob) SetStdout(w io.Writer) { j.out = w }
+func (j *terminalJob) SetStderr(io.Writer)   {}

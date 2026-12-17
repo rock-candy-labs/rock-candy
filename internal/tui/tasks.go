@@ -1,0 +1,205 @@
+package tui
+
+import (
+	"cmp"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+
+	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
+	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func taskItems(s *store.Store, workspace string) ([]Item, error) {
+	tasks, err := s.Tasks(workspace)
+	var items []Item
+	for _, t := range tasks {
+		items = append(items, Item{
+			Label: t.Title, Detail: cmp.Or(strings.Join(t.Projects, ", "), "no projects yet"),
+			Enter: Open(Task(workspace, t.ID)),
+		})
+	}
+	return items, err
+}
+
+func Task(workspace, id string) View {
+	return func(s *store.Store) (Screen, error) {
+		t, err := s.Task(workspace, id)
+		if err != nil {
+			return Screen{Title: id}, err
+		}
+		screen := Screen{Title: strings.ToUpper(t.Title), Subtitle: t.Source}
+		impacts, err := s.Impacts(t)
+		if err != nil {
+			return screen, err
+		}
+		var projects, affected []Item
+		for _, pid := range t.Projects {
+			state := "no changes"
+			if _, err := os.Stat(s.Worktree(t, pid)); err != nil {
+				state = "worktree is created when the agent opens"
+			} else if s.Changed(t, pid) {
+				state = "changed"
+			}
+			projects = append(projects, Item{Label: pid, Detail: state, Enter: Open(Project(pid))})
+		}
+		for _, i := range impacts {
+			affected = append(affected, Item{
+				Label: i.Project.Name + " is also used by " + i.Workspace.Name, Detail: reportState(s, t, i),
+				Enter: Open(Impact(workspace, id, i)),
+			})
+		}
+		screen.Sections = []Section{{Title: "Projects", Empty: "None yet. Press p to add one with its worktree.", Items: projects}}
+		if len(affected) > 0 {
+			screen.Sections = append(screen.Sections, Section{Title: "Possible impact", Items: affected})
+		}
+		screen.Actions = []Action{
+			{"a", "agent", agentEffect(func(a launch.Agent) Effect {
+				return Terminal(func(in io.Reader, out io.Writer) error {
+					if err := s.PrepareTask(t, in, out); err != nil {
+						return err
+					}
+					cmd, err := launch.Task(s, t, a)
+					return runAgent(cmd, err, in, out)
+				})
+			})},
+			{"p", "add project", Open(PickTaskProject(workspace, id))},
+			{"r", "refresh", Refresh},
+			{"x", "archive", Ask(Form{
+				Title:    "Archive? Clean worktrees are removed. Branches and unsaved changes stay.",
+				Terminal: always,
+				Submit: func(_ []string, in io.Reader, out io.Writer) error {
+					kept, err := s.ArchiveTask(t)
+					if err == nil && len(kept) > 0 {
+						fmt.Fprintln(out, "Kept, because they have unsaved changes:\n"+strings.Join(kept, "\n"))
+						pause(in, out, nil)
+					}
+					return err
+				},
+				Done: Back,
+			})},
+		}
+		return screen, nil
+	}
+}
+
+// PickTaskProject lists the workspace's projects that the task does not change yet.
+func PickTaskProject(workspace, id string) View {
+	return func(s *store.Store) (Screen, error) {
+		screen := Screen{Title: "ADD PROJECT TO THE TASK"}
+		t, err := s.Task(workspace, id)
+		if err != nil {
+			return screen, err
+		}
+		w, err := s.Workspace(workspace)
+		if err != nil {
+			return screen, err
+		}
+		var items []Item
+		for _, pid := range w.Projects {
+			if slices.Contains(t.Projects, pid) {
+				continue
+			}
+			items = append(items, Item{Label: pid, Enter: Ask(Form{
+				Title:    "Create a worktree of " + pid + " on branch " + t.Branch() + "?",
+				Terminal: always,
+				Submit:   func(_ []string, in io.Reader, out io.Writer) error { return s.AddTaskProject(t, pid, in, out) },
+				Done:     Back,
+			})})
+		}
+		screen.Subtitle = t.Title
+		screen.Sections = []Section{{Title: "Available", Empty: "None. Add projects to the workspace.", Items: items}}
+		return screen, nil
+	}
+}
+
+// Impact lets the person analyze, signal or ignore a possible impact.
+func Impact(workspace, id string, i store.Impact) View {
+	return func(s *store.Store) (Screen, error) {
+		screen := Screen{Title: "POSSIBLE IMPACT", Subtitle: i.Project.Name + " in " + i.Workspace.Name}
+		t, err := s.Task(workspace, id)
+		if err != nil {
+			return screen, err
+		}
+		items := []Item{
+			{Label: "Analyze", Detail: "an agent checks where and why, in the background", Enter: agentEffect(func(a launch.Agent) Effect {
+				return func(m *Model) tea.Cmd {
+					m.err = launch.StartImpact(t, i, a)
+					return nil
+				}
+			})},
+			{Label: "Signal to " + i.Workspace.Name, Detail: "leaves a notice on the home screen", Enter: Save(func() error {
+				_, err := s.Signal(t, i)
+				return err
+			})},
+		}
+		if state := reportState(s, t, i); state == "analysis ready" {
+			report := s.ImpactReport(t, i)
+			items = append([]Item{{Label: "Read the analysis", Detail: report, Enter: Terminal(func(in io.Reader, out io.Writer) error {
+				return edit(in, out, report)
+			})}}, items...)
+		} else {
+			screen.Subtitle += "  " + state
+		}
+		screen.Sections = []Section{{Title: "What to do", Items: items}}
+		screen.Actions = []Action{{"r", "refresh", Refresh}}
+		return screen, nil
+	}
+}
+
+func reportState(s *store.Store, t store.Task, i store.Impact) string {
+	report := s.ImpactReport(t, i)
+	if _, err := os.Stat(report + ".running"); err == nil {
+		return "analyzing"
+	}
+	if _, err := os.Stat(report); err == nil {
+		return "analysis ready"
+	}
+	return "not analyzed"
+}
+
+// agentEffect picks the agent: directly when only one is installed.
+func agentEffect(open func(launch.Agent) Effect) Effect {
+	return func(m *Model) tea.Cmd {
+		agents := launch.Installed()
+		if len(agents) == 1 {
+			return open(agents[0])(m)
+		}
+		return Open(func(*store.Store) (Screen, error) {
+			var items []Item
+			for _, a := range agents {
+				items = append(items, Item{Label: a.Name, Enter: func(m *Model) tea.Cmd {
+					m.back()
+					return open(a)(m)
+				}})
+			}
+			return Screen{Title: "AGENT", Sections: []Section{{Title: "Open with", Empty: "Install Claude Code or Codex.", Items: items}}}, nil
+		})(m)
+	}
+}
+
+func workspaceAgent(s *store.Store, id string) func(launch.Agent) Effect {
+	return func(a launch.Agent) Effect {
+		return Terminal(func(in io.Reader, out io.Writer) error {
+			cmd, err := launch.Workspace(s, id, a)
+			return runAgent(cmd, err, in, out)
+		})
+	}
+}
+
+// runAgent takes the result of a launch function. A failed agent keeps its
+// output visible; a normal exit returns straight to the interface.
+func runAgent(cmd *exec.Cmd, err error, in io.Reader, out io.Writer) error {
+	if err != nil {
+		return err
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, out
+	if err := cmd.Run(); err != nil {
+		pause(in, out, err)
+	}
+	return nil
+}

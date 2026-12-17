@@ -1,0 +1,439 @@
+// Rock Candy organizes repositories and knowledge into workspaces for coding agents.
+package main
+
+import (
+	"cmp"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+
+	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
+	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/GuilhermeCaruso/rock-candy/internal/tui"
+)
+
+const usage = `Usage: rock-candy opens the interface. Commands:
+
+  project add <folder|git address> [--name N]
+  project list
+  project setup <project> <command>                      prepares each new worktree
+
+  workspace add <name> [--description D]
+  workspace list
+  workspace show <workspace>
+  workspace attach <workspace> <project>...
+  workspace detach <workspace> <project>
+  workspace export <workspace> [file.zip]
+  workspace import <file.zip> [--name N]
+  link add <workspace> <address|file> [--title T]
+
+  agent [--workspace W]                                  opens an agent with context
+  instructions [--workspace W]                           edits the instructions
+
+  task add <workspace> <title> [--source S] [--project P]...
+  task list <workspace>
+  task open <workspace> <task>
+  task impact <workspace> <task> [<project> <workspace>] lists, or analyzes one
+  task archive <workspace> <task>
+
+  tool add <name> [--workspace W] [--script F] [--prompt F]
+                  [--when TEXT] [--param P]... [--changes-data]
+  tool list [--workspace W]
+  tool run <tool> [--workspace W] [-- values...]
+
+  knowledge build <scope>                                opens an agent to write it
+  knowledge status <scope>
+  knowledge finish <scope> [--commit C]                  used by the agent
+  learn <sentence> --scope <scope> [--from F]            suggests a learning
+  inbox list
+  inbox approve <id> [--scope <scope>]
+  inbox discard <id>
+
+  sync init <git address>                                starts versioning your data
+  sync                                                   sends, receives and clones
+  sync clone <git address>                               restores on another machine
+
+A scope is global, workspace:<id> or project:<id>. Without --workspace, tool,
+agent and instructions are global. Commands that open an agent take
+--agent claude|codex. Data lives in ~/.rock-candy, or in $ROCK_CANDY_HOME.
+`
+
+func main() {
+	s, err := store.Open()
+	if err == nil {
+		if len(os.Args) == 1 {
+			err = tui.Run(s)
+		} else {
+			err = run(s, os.Args[1:], os.Stdin, os.Stdout)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
+	flags := flag.NewFlagSet("rock-candy", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	name := flags.String("name", "", "")
+	description := flags.String("description", "", "")
+	title := flags.String("title", "", "")
+	workspace := flags.String("workspace", "", "")
+	agent := flags.String("agent", "", "")
+	source := flags.String("source", "", "")
+	scope := flags.String("scope", "", "")
+	from := flags.String("from", "", "")
+	commit := flags.String("commit", "", "")
+	var projects []string
+	flags.Func("project", "", func(v string) error { projects = append(projects, v); return nil })
+	tool := store.NewTool{}
+	flags.StringVar(&tool.When, "when", "", "")
+	flags.BoolVar(&tool.ChangesData, "changes-data", false, "")
+	flags.Func("script", "", func(v string) error { tool.Script = &v; return nil })
+	flags.Func("prompt", "", func(v string) error { tool.Prompt = &v; return nil })
+	flags.Func("param", "", func(v string) error { tool.Params = append(tool.Params, v); return nil })
+
+	// Everything after -- is a value for the tool, even if it looks like a flag.
+	var values []string
+	if i := slices.Index(args, "--"); i >= 0 {
+		args, values = args[:i], args[i+1:]
+	}
+
+	// Accept flags before or after the other arguments.
+	var pos []string
+	for len(args) > 0 {
+		if err := flags.Parse(args); err == flag.ErrHelp {
+			fmt.Fprint(out, usage)
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if args = flags.Args(); len(args) > 0 {
+			pos, args = append(pos, args[0]), args[1:]
+		}
+	}
+	if len(pos) == 0 {
+		return errors.New("missing command; see rock-candy help")
+	}
+
+	// openAgent finishes the commands that open an agent.
+	openAgent := func(build func(launch.Agent) (*exec.Cmd, error)) error {
+		a, err := launch.FindAgent(*agent)
+		if err != nil {
+			return err
+		}
+		cmd, err := build(a)
+		return attached(cmd, err, in, out)
+	}
+
+	// One-word commands come first; the others are "<noun> <verb>".
+	switch {
+	case pos[0] == "help" && len(pos) == 1:
+		fmt.Fprint(out, usage)
+		return nil
+	case pos[0] == "sync" && len(pos) == 1:
+		return s.Sync(in, out)
+	case pos[0] == "agent" && len(pos) == 1:
+		return openAgent(func(a launch.Agent) (*exec.Cmd, error) { return launch.Workspace(s, *workspace, a) })
+	case pos[0] == "instructions" && len(pos) == 1:
+		if *workspace != "" {
+			if _, err := s.Workspace(*workspace); err != nil {
+				return err
+			}
+		}
+		path, err := s.Instructions(*workspace)
+		if err != nil {
+			return err
+		}
+		cmd, err := launch.Editor(path)
+		return attached(cmd, err, in, out)
+	case pos[0] == "learn" && len(pos) == 2:
+		n, err := s.Suggest(pos[1], *scope, *from)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Waiting for approval:", n.ID)
+		return nil
+	case len(pos) == 1:
+		return fmt.Errorf("invalid command; see rock-candy help")
+	}
+
+	command := pos[0] + " " + pos[1]
+	pos = pos[2:]
+	switch {
+	case command == "project add" && len(pos) == 1:
+		p, err := s.AddProject(pos[0], *name, in, out)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s\t%s\n", p.ID, p.Path)
+	case command == "project list" && len(pos) == 0:
+		all, err := s.Projects()
+		if err != nil {
+			return err
+		}
+		for _, p := range all {
+			fmt.Fprintf(out, "%s\t%s\n", p.ID, place(p))
+		}
+	case command == "project setup" && len(pos) == 2:
+		return s.SetSetup(pos[0], pos[1])
+
+	case command == "workspace add" && len(pos) == 1:
+		w, err := s.AddWorkspace(pos[0], *description)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out, w.ID)
+	case command == "workspace list" && len(pos) == 0:
+		workspaces, err := s.Workspaces()
+		if err != nil {
+			return err
+		}
+		for _, w := range workspaces {
+			fmt.Fprintf(out, "%s\t%s\n", w.ID, w.Name)
+		}
+	case command == "workspace show" && len(pos) == 1:
+		return showWorkspace(s, pos[0], out)
+	case command == "workspace attach" && len(pos) >= 2:
+		for _, p := range pos[1:] {
+			if err := s.Attach(pos[0], p); err != nil {
+				return err
+			}
+		}
+	case command == "workspace detach" && len(pos) == 2:
+		return s.Detach(pos[0], pos[1])
+	case command == "workspace export" && (len(pos) == 1 || len(pos) == 2):
+		file, unclonable, err := s.Export(pos[0], strings.Join(pos[1:], ""))
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out, file)
+		if len(unclonable) > 0 {
+			fmt.Fprintf(out, "No git address, so the other person cannot clone: %s\n", strings.Join(unclonable, ", "))
+		}
+	case command == "workspace import" && len(pos) == 1:
+		w, err := s.Import(pos[0], *name)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s imported. Review its instructions, scripts and prompts before using them.\n", w.Name)
+		return s.CloneMissing(w.Projects, in, out)
+	case command == "link add" && len(pos) == 2:
+		return s.AddLink(pos[0], *title, pos[1])
+
+	case command == "task add" && len(pos) == 2:
+		t, err := s.AddTask(pos[0], pos[1], *source)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s\t%s\n", t.ID, s.TaskDir(t))
+		for _, p := range projects {
+			if err := s.AddTaskProject(t, p, in, out); err != nil {
+				return err
+			}
+			if t, err = s.Task(t.Workspace, t.ID); err != nil {
+				return err
+			}
+		}
+	case command == "task list" && len(pos) == 1:
+		tasks, err := s.Tasks(pos[0])
+		if err != nil {
+			return err
+		}
+		for _, t := range tasks {
+			fmt.Fprintf(out, "%s\t%s\t%s\n", t.ID, t.Title, strings.Join(t.Projects, ", "))
+		}
+	case command == "task open" && len(pos) == 2:
+		t, err := s.Task(pos[0], pos[1])
+		if err != nil {
+			return err
+		}
+		if err := s.PrepareTask(t, in, out); err != nil {
+			return err
+		}
+		return openAgent(func(a launch.Agent) (*exec.Cmd, error) { return launch.Task(s, t, a) })
+	case command == "task impact" && (len(pos) == 2 || len(pos) == 4):
+		return impact(s, pos, *agent, out)
+	case command == "task archive" && len(pos) == 2:
+		t, err := s.Task(pos[0], pos[1])
+		if err != nil {
+			return err
+		}
+		kept, err := s.ArchiveTask(t)
+		for _, dir := range kept {
+			fmt.Fprintln(out, "kept, with unsaved changes:", dir)
+		}
+		return err
+
+	case command == "tool add" && len(pos) == 1:
+		tool.Workspace, tool.Name = *workspace, pos[0]
+		t, err := s.AddTool(tool)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s\t%s\n", t.ID, t.Dir)
+	case command == "tool list" && len(pos) == 0:
+		if *workspace != "" {
+			if _, err := s.Workspace(*workspace); err != nil {
+				return err
+			}
+		}
+		tools, err := s.AvailableTools(*workspace)
+		if err != nil {
+			return err
+		}
+		for _, t := range tools {
+			fmt.Fprintf(out, "%s\t%s\t%s\n", t.ID, t.Kind(), t.When)
+		}
+	case command == "tool run" && len(pos) == 1:
+		t, err := s.Tool(*workspace, pos[0])
+		if err != nil {
+			return err
+		}
+		if t.Prompt != "" {
+			return openAgent(func(a launch.Agent) (*exec.Cmd, error) { return launch.WithAgent(s, *workspace, t, a, values) })
+		}
+		cmd, err := launch.Script(t, values)
+		if err != nil {
+			return err
+		}
+		if t.ChangesData {
+			fmt.Fprintf(out, "%s changes data. Continue? [y/N] ", t.Name)
+			if !strings.EqualFold(strings.TrimSpace(launch.ReadLine(in)), "y") {
+				return errors.New("canceled")
+			}
+		}
+		return attached(cmd, nil, in, out)
+
+	case strings.HasPrefix(command, "knowledge ") && len(pos) == 1:
+		c, err := s.Scope(pos[0])
+		if err != nil {
+			return err
+		}
+		switch command {
+		case "knowledge build":
+			done := func() {}
+			defer func() { done() }()
+			return openAgent(func(a launch.Agent) (cmd *exec.Cmd, err error) {
+				cmd, finish, err := launch.BuildKnowledge(s, c, a)
+				if err == nil {
+					done = finish
+				}
+				return cmd, err
+			})
+		case "knowledge status":
+			fmt.Fprintln(out, s.KnowledgeStatus(c))
+		case "knowledge finish":
+			if err := s.FinishKnowledge(c, *commit); err != nil {
+				return err
+			}
+			fmt.Fprintln(out, "saved")
+		default:
+			return errors.New("invalid command; see rock-candy help")
+		}
+
+	case command == "inbox list" && len(pos) == 0:
+		notices, err := s.Inbox()
+		if err != nil {
+			return err
+		}
+		for _, n := range notices {
+			fmt.Fprintf(out, "%s\t%s\t%s\t%s\n", n.ID, n.Kind, cmp.Or(n.Scope, n.Workspace), n.Text)
+		}
+	case command == "inbox approve" && len(pos) == 1:
+		n, err := s.Notice(pos[0])
+		if err != nil {
+			return err
+		}
+		if n.Kind != "learning" {
+			return errors.New("only learnings can be approved; discard this one after handling it")
+		}
+		c, err := s.Scope(cmp.Or(*scope, n.Scope))
+		if err != nil {
+			return err
+		}
+		return s.Approve(n.ID, c, n.Text)
+	case command == "inbox discard" && len(pos) == 1:
+		return s.Dismiss(pos[0])
+
+	case command == "sync init" && len(pos) == 1:
+		return s.SyncInit(pos[0], in, out)
+	case command == "sync clone" && len(pos) == 1:
+		return s.SyncClone(pos[0], in, out)
+	default:
+		return errors.New("invalid command; see rock-candy help")
+	}
+	return nil
+}
+
+// attached runs a command on the current terminal.
+func attached(cmd *exec.Cmd, err error, in io.Reader, out io.Writer) error {
+	if err != nil {
+		return err
+	}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, os.Stderr
+	return cmd.Run()
+}
+
+func place(p store.Project) string { return cmp.Or(p.Path, "(not on this machine)") }
+
+func showWorkspace(s *store.Store, ref string, out io.Writer) error {
+	w, err := s.Workspace(ref)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s\t%s\n", w.Name, w.Description)
+	for _, id := range w.Projects {
+		p, err := s.Project(id)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "project\t%s\t%s\n", p.ID, place(p))
+	}
+	links, err := s.Links(w)
+	if err != nil {
+		return err
+	}
+	for _, l := range links {
+		fmt.Fprintf(out, "link\t%s\t%s\n", l.Title, l.Target)
+	}
+	return nil
+}
+
+// impact lists the possible impacts of a task, or analyzes the chosen one.
+func impact(s *store.Store, pos []string, agentID string, out io.Writer) error {
+	t, err := s.Task(pos[0], pos[1])
+	if err != nil {
+		return err
+	}
+	impacts, err := s.Impacts(t)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 2 {
+		for _, i := range impacts {
+			fmt.Fprintf(out, "%s\t%s\n", i.Project.ID, i.Workspace.ID)
+		}
+		return nil
+	}
+	for _, i := range impacts {
+		if i.Project.ID == pos[2] && i.Workspace.ID == pos[3] {
+			a, err := launch.FindAgent(agentID)
+			if err != nil {
+				return err
+			}
+			if err := launch.AnalyzeImpact(s, t, i, a); err != nil {
+				return err
+			}
+			fmt.Fprintln(out, s.ImpactReport(t, i))
+			return nil
+		}
+	}
+	return fmt.Errorf("the task has no change in %s that could affect %s", pos[2], pos[3])
+}

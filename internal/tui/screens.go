@@ -1,0 +1,288 @@
+package tui
+
+import (
+	"cmp"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func Home(s *store.Store) (Screen, error) {
+	screen := Screen{Title: "ROCK CANDY", Subtitle: "global"}
+	workspaces, err := s.Workspaces()
+	if err != nil {
+		return screen, err
+	}
+	projects, err := s.Projects()
+	if err != nil {
+		return screen, err
+	}
+	tools, err := toolItems(s, "")
+	if err != nil {
+		return screen, err
+	}
+	inbox, err := inboxItems(s)
+	if err != nil {
+		return screen, err
+	}
+	var tasks, wItems, pItems []Item
+	for _, w := range workspaces {
+		open, err := taskItems(s, w.ID)
+		if err != nil {
+			return screen, err
+		}
+		for _, item := range open {
+			item.Detail = w.Name
+			tasks = append(tasks, item)
+		}
+		wItems = append(wItems, Item{Label: w.Name, Detail: count(len(w.Projects), "project"), Enter: Open(Workspace(w.ID))})
+	}
+	for _, p := range projects {
+		pItems = append(pItems, Item{Label: p.Name, Detail: place(p), Enter: Open(Project(p.ID))})
+	}
+	// These two appear only when there is something in them.
+	if len(inbox) > 0 {
+		screen.Sections = append(screen.Sections, Section{Title: "Needs you", Items: inbox})
+	}
+	if len(tasks) > 0 {
+		screen.Sections = append(screen.Sections, Section{Title: "Open tasks", Items: tasks})
+	}
+	screen.Sections = append(screen.Sections,
+		Section{Title: "Workspaces", Empty: "None yet. Press n to create one.", Items: wItems},
+		Section{Title: "Projects", Empty: "None yet. Press p to register one.", Items: pItems},
+		Section{Title: "Global tools", Empty: "None yet. Press t to add one.", Items: tools},
+	)
+	screen.Actions = []Action{
+		{"a", "agent", agentEffect(workspaceAgent(s, ""))},
+		{"n", "new workspace", Ask(Form{
+			Title:  "New workspace",
+			Fields: []string{"Name", "Description (optional)"},
+			Submit: func(v []string, _ io.Reader, _ io.Writer) error {
+				_, err := s.AddWorkspace(v[0], v[1])
+				return err
+			},
+		})},
+		{"p", "register project", Ask(Form{
+			Title:    "Register project",
+			Fields:   []string{"Folder or git address", "Name (optional)"},
+			Terminal: func(v []string) bool { return store.IsRemote(v[0]) },
+			Submit: func(v []string, in io.Reader, out io.Writer) error {
+				_, err := s.AddProject(v[0], v[1], in, out)
+				return err
+			},
+		})},
+		{"t", "add tool", Open(NewTool(""))},
+		{"e", "edit instructions", editInstructions(s, "")},
+		{"i", "import workspace", Ask(Form{
+			Title:    "Import a shared workspace",
+			Fields:   []string{".zip file", "New name (optional)"},
+			Terminal: always,
+			Submit: func(v []string, in io.Reader, out io.Writer) error {
+				w, err := s.Import(v[0], v[1])
+				if err != nil {
+					return err
+				}
+				fmt.Fprintln(out, w.Name+" imported. Review its instructions, scripts and prompts before using them.")
+				pause(in, out, s.CloneMissing(w.Projects, in, out))
+				return nil
+			},
+		})},
+		{"s", "sync", syncEffect(s)},
+	}
+	return screen, nil
+}
+
+func Workspace(id string) View {
+	return func(s *store.Store) (Screen, error) {
+		w, err := s.Workspace(id)
+		if err != nil {
+			return Screen{Title: id}, err
+		}
+		screen := Screen{Title: strings.ToUpper(w.Name), Subtitle: w.Description}
+		tasks, err := taskItems(s, id)
+		if err != nil {
+			return screen, err
+		}
+		tools, err := toolItems(s, id)
+		if err != nil {
+			return screen, err
+		}
+		all, err := s.Links(w)
+		if err != nil {
+			return screen, err
+		}
+		var projects, links []Item
+		for _, pid := range w.Projects {
+			item := Item{Label: pid, Detail: "registration not found"}
+			if p, err := s.Project(pid); err == nil {
+				item = Item{Label: p.Name, Detail: place(p), Enter: Open(Project(pid))}
+			}
+			item.Remove = confirm("Take "+item.Label+" out of this workspace?", func() error { return s.Detach(id, pid) })
+			projects = append(projects, item)
+		}
+		for _, l := range all {
+			links = append(links, Item{
+				Label: l.Title, Detail: l.Target,
+				Remove: confirm("Remove "+l.Title+" from this workspace?", func() error { return s.RemoveLink(id, l.Target) }),
+			})
+		}
+		newTaskID := ""
+		screen.Sections = []Section{
+			{Title: "Tasks", Empty: "None open. Press n to create one.", Items: tasks},
+			{Title: "Projects", Empty: "None yet. Press p to add one.", Items: projects},
+			{Title: "Knowledge", Items: knowledgeItems(s, store.WorkspaceScope(id), "How the projects relate")},
+			{Title: "Tools", Empty: "None yet. Press t to add one.", Items: tools},
+			{Title: "Documents and links", Empty: "None yet. Press l to add one.", Items: links},
+		}
+		screen.Actions = []Action{
+			{"a", "agent", agentEffect(workspaceAgent(s, id))},
+			{"n", "new task", Ask(Form{
+				Title:  "New task",
+				Fields: []string{"Title", "Card or document (optional)"},
+				Submit: func(v []string, _ io.Reader, _ io.Writer) error {
+					t, err := s.AddTask(id, v[0], v[1])
+					newTaskID = t.ID
+					return err
+				},
+				Done: func(m *Model) tea.Cmd { return Open(Task(id, newTaskID))(m) },
+			})},
+			{"p", "add project", Open(PickProject(id))},
+			{"l", "add link", Ask(Form{
+				Title:  "Add a link or document",
+				Fields: []string{"Address or file", "Title (optional)"},
+				Submit: func(v []string, _ io.Reader, _ io.Writer) error { return s.AddLink(id, v[1], v[0]) },
+			})},
+			{"t", "add tool", Open(NewTool(id))},
+			{"e", "edit instructions", editInstructions(s, id)},
+			{"x", "export", Ask(Form{
+				Title:    "Export to share (with documents, links, tools, tasks and knowledge)",
+				Fields:   []string{"Save to (empty: ~/" + w.ID + ".zip)"},
+				Terminal: always,
+				Submit: func(v []string, in io.Reader, out io.Writer) error {
+					file, unclonable, err := s.Export(id, cmp.Or(strings.TrimSpace(v[0]), "~/"+w.ID+".zip"))
+					if err != nil {
+						return err
+					}
+					fmt.Fprintln(out, "Saved to "+file)
+					if len(unclonable) > 0 {
+						fmt.Fprintln(out, "No git address, so the other person cannot clone: "+strings.Join(unclonable, ", "))
+					}
+					pause(in, out, nil)
+					return nil
+				},
+			})},
+		}
+		return screen, nil
+	}
+}
+
+// PickProject lists the projects that are not in the workspace yet.
+func PickProject(workspaceID string) View {
+	return func(s *store.Store) (Screen, error) {
+		screen := Screen{Title: "ADD PROJECT"}
+		w, err := s.Workspace(workspaceID)
+		if err != nil {
+			return screen, err
+		}
+		all, err := s.Projects()
+		if err != nil {
+			return screen, err
+		}
+		var items []Item
+		for _, p := range all {
+			if !slices.Contains(w.Projects, p.ID) {
+				items = append(items, Item{Label: p.Name, Detail: place(p), Enter: Save(func() error { return s.Attach(w.ID, p.ID) })})
+			}
+		}
+		screen.Subtitle = w.Name
+		screen.Sections = []Section{{Title: "Available", Empty: "None. Register projects on the home screen.", Items: items}}
+		return screen, nil
+	}
+}
+
+func Project(id string) View {
+	return func(s *store.Store) (Screen, error) {
+		p, err := s.Project(id)
+		if err != nil {
+			return Screen{Title: id}, err
+		}
+		using, err := s.WorkspacesUsing(id)
+		if err != nil {
+			return Screen{Title: id}, err
+		}
+		var items []Item
+		for _, w := range using {
+			items = append(items, Item{Label: w.Name, Detail: w.Description, Enter: Open(Workspace(w.ID))})
+		}
+		return Screen{
+			Title:    strings.ToUpper(p.Name),
+			Subtitle: place(p) + "  " + cmp.Or(p.Remote, "no remote"),
+			Sections: []Section{
+				{Title: "Knowledge", Items: knowledgeItems(s, store.ProjectScope(id), "Knowledge base")},
+				{Title: "Used in", Empty: "No workspace.", Items: items},
+				{Title: "Worktree setup", Items: []Item{{
+					Label: cmp.Or(p.Setup, "None"), Detail: "runs in each new worktree",
+					Enter: Ask(Form{
+						Title:  `Setup command, such as: cp "$ROCK_CANDY_SOURCE/.env" . (empty removes it)`,
+						Fields: []string{"Command"},
+						Submit: func(v []string, _ io.Reader, _ io.Writer) error { return s.SetSetup(id, v[0]) },
+					}),
+				}}},
+			},
+		}, nil
+	}
+}
+
+// syncEffect asks for the git address the first time.
+func syncEffect(s *store.Store) Effect {
+	if s.Versioned() {
+		return Terminal(func(in io.Reader, out io.Writer) error {
+			pause(in, out, s.Sync(in, out))
+			return nil
+		})
+	}
+	return Ask(Form{
+		Title:    "Sync: use a private git repository",
+		Fields:   []string{"Git address"},
+		Terminal: always,
+		Submit: func(v []string, in io.Reader, out io.Writer) error {
+			err := s.SyncInit(v[0], in, out)
+			if err != nil && !s.Versioned() {
+				return err
+			}
+			pause(in, out, err)
+			return nil
+		},
+	})
+}
+
+func editInstructions(s *store.Store, workspace string) Effect {
+	return Terminal(func(in io.Reader, out io.Writer) error {
+		path, err := s.Instructions(workspace)
+		if err != nil {
+			return err
+		}
+		return edit(in, out, path)
+	})
+}
+
+func always([]string) bool { return true }
+
+func place(p store.Project) string {
+	return cmp.Or(p.Path, "not on this machine")
+}
+
+func confirm(question string, do func() error) Effect {
+	return Ask(Form{Title: question, Submit: func([]string, io.Reader, io.Writer) error { return do() }})
+}
+
+func count(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", n, noun)
+}

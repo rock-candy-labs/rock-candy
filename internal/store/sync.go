@@ -1,0 +1,208 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+)
+
+// local holds what only makes sense on this machine. It is never versioned.
+type local struct {
+	Projects  map[string]string `yaml:"projects,omitempty"`  // id -> folder
+	Documents map[string]string `yaml:"documents,omitempty"` // workspace/docs/file -> original
+}
+
+// The agent files are generated with this machine's paths on each launch.
+const ignored = `/local.yaml
+/repos/
+/tasks/
+/.import-*/
+/global/AGENTS.md
+/global/CLAUDE.md
+/*/*/AGENTS.md
+/*/*/CLAUDE.md
+*.tmp
+`
+
+func (s *Store) local() (local, error) {
+	var l local
+	err := read(filepath.Join(s.Root, "local.yaml"), &l)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	if l.Projects == nil {
+		l.Projects = map[string]string{}
+	}
+	if l.Documents == nil {
+		l.Documents = map[string]string{}
+	}
+	return l, err
+}
+
+func (s *Store) updateLocal(change func(*local)) error {
+	l, err := s.local()
+	if err != nil {
+		return err
+	}
+	change(&l)
+	return write(filepath.Join(s.Root, "local.yaml"), l)
+}
+
+// isDocument rejects paths such as docs/../file, which leave the docs folder.
+func isDocument(target string) bool {
+	return strings.HasPrefix(target, "docs/") && path.Clean(target) == target
+}
+
+// refreshDocuments copies originals that still exist over the stored copies.
+func (s *Store) refreshDocuments() error {
+	l, err := s.local()
+	if err != nil {
+		return err
+	}
+	for key, original := range l.Documents {
+		dest := filepath.Join(s.Root, "workspaces", key)
+		if exists(original) && exists(dest) {
+			if err := copyFile(original, dest); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Versioned reports whether sync was already set up.
+func (s *Store) Versioned() bool { return exists(filepath.Join(s.Root, ".git")) }
+
+// SyncInit starts versioning the data folder against a git address.
+func (s *Store) SyncInit(remote string, in io.Reader, out io.Writer) error {
+	if s.Versioned() {
+		return errors.New("sync is already set up")
+	}
+	if remote = strings.TrimSpace(remote); !IsRemote(remote) {
+		return errors.New("enter the git address of a private repository")
+	}
+	// Check the address first, so a typo does not leave sync half configured.
+	if err := gitStream(in, out, "ls-remote", "--", remote); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.Root, 0o700); err != nil {
+		return err
+	}
+	if _, err := git(s.Root, "init", "-q", "-b", "main"); err != nil {
+		return err
+	}
+	if _, err := git(s.Root, "remote", "add", "origin", remote); err != nil {
+		return err
+	}
+	return s.Sync(in, out)
+}
+
+// SyncClone restores the data folder, and then its projects, on a new machine.
+func (s *Store) SyncClone(remote string, in io.Reader, out io.Writer) error {
+	if entries, _ := os.ReadDir(s.Root); len(entries) > 0 {
+		return fmt.Errorf("%s already has data; use sync init to join it with the repository", s.Root)
+	}
+	if err := gitStream(in, out, "clone", "--", strings.TrimSpace(remote), s.Root); err != nil {
+		return err
+	}
+	if err := os.Chmod(s.Root, 0o700); err != nil {
+		return err
+	}
+	return s.CloneMissing(nil, in, out)
+}
+
+// Sync records local changes, joins them with the remote's and clones projects
+// that are not on this machine. It stops, changing nothing, on a conflict.
+func (s *Store) Sync(in io.Reader, out io.Writer) error {
+	if !s.Versioned() {
+		return errors.New("set it up first with: rock-candy sync init <git address>")
+	}
+	if err := s.refreshDocuments(); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(s.Root, ".gitignore"), []byte(ignored), 0o600); err != nil {
+		return err
+	}
+	run := func(args ...string) error {
+		return gitStream(in, out, append([]string{"-C", s.Root}, args...)...)
+	}
+	if err := run("add", "-A"); err != nil {
+		return err
+	}
+	if changes, err := git(s.Root, "status", "--porcelain"); err != nil {
+		return err
+	} else if changes != "" {
+		if err := run("commit", "-q", "-m", "rock-candy sync"); err != nil {
+			return err
+		}
+	}
+	branch, err := git(s.Root, "symbolic-ref", "--short", "HEAD")
+	if err != nil {
+		return fmt.Errorf("%s is not on a branch; is a rebase pending?", s.Root)
+	}
+	if err := run("fetch", "-q", "origin"); err != nil {
+		return err
+	}
+	if _, err := git(s.Root, "rev-parse", "--verify", "-q", "origin/"+branch); err == nil {
+		if err := run("rebase", "-q", "origin/"+branch); err != nil {
+			files, _ := git(s.Root, "diff", "--name-only", "--diff-filter=U")
+			git(s.Root, "rebase", "--abort")
+			if files == "" {
+				return err
+			}
+			return fmt.Errorf("both machines changed: %s. Nothing was lost or sent; resolve it in %s with git pull --rebase",
+				strings.ReplaceAll(files, "\n", ", "), s.Root)
+		}
+	}
+	if err := run("push", "-q", "-u", "origin", branch); err != nil {
+		return err
+	}
+	return s.CloneMissing(nil, in, out)
+}
+
+// CloneMissing clones the given projects, or all, when absent from this
+// machine. One failure does not stop the others.
+func (s *Store) CloneMissing(ids []string, in io.Reader, out io.Writer) error {
+	if ids == nil {
+		all, err := s.Projects()
+		if err != nil {
+			return err
+		}
+		for _, p := range all {
+			ids = append(ids, p.ID)
+		}
+	}
+	var failed []error
+	for _, id := range ids {
+		p, err := s.Project(id)
+		switch {
+		case err != nil:
+		case p.Path != "":
+			continue
+		case p.Remote == "":
+			err = errors.New("no git address to clone from")
+		default:
+			err = clone(p.Remote, s.cloneDir(id), in, out)
+		}
+		if err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", id, err))
+		}
+	}
+	return errors.Join(failed...)
+}
+
+func copyFile(from, to string) error {
+	data, err := os.ReadFile(from)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(to, data, 0o600)
+}

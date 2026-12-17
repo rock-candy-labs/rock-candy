@@ -1,0 +1,130 @@
+package tui
+
+import (
+	"io"
+	"strings"
+
+	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
+	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+)
+
+func knowledgeItems(s *store.Store, c store.Scope, label string) []Item {
+	status := s.KnowledgeStatus(c)
+	items := []Item{{Label: label, Detail: status, Enter: agentEffect(func(a launch.Agent) Effect {
+		question := "Build the base now? An agent reads the code and uses your tokens."
+		if status != "not built" {
+			question = "Update the base now? (" + status + ")"
+		}
+		return Ask(Form{Title: question, Terminal: always, Submit: func(_ []string, in io.Reader, out io.Writer) error {
+			cmd, done, err := launch.BuildKnowledge(s, c, a)
+			if err != nil {
+				return err
+			}
+			defer done()
+			return runAgent(cmd, nil, in, out)
+		}})
+	})}}
+	if index := s.Index(c); index != "" {
+		items = append(items, Item{Label: "Read the index", Detail: index, Enter: editFile(index)})
+	}
+	if text, err := s.Learnings(c); err == nil && text != "" {
+		items = append(items, Item{Label: "Learnings", Detail: count(strings.Count(text, "\n")+1, "item"), Enter: editFile(s.LearningsFile(c))})
+	}
+	return items
+}
+
+func editFile(path string) Effect {
+	return Terminal(func(in io.Reader, out io.Writer) error { return edit(in, out, path) })
+}
+
+func inboxItems(s *store.Store) ([]Item, error) {
+	notices, err := s.Inbox()
+	var items []Item
+	for _, n := range notices {
+		view := Learning(n.ID)
+		if n.Kind == "impact" {
+			view = ImpactNotice(n.ID)
+		}
+		items = append(items, Item{
+			Label: n.Text, Detail: n.Kind, Enter: Open(view),
+			Remove: confirm("Discard? "+n.Text, func() error { return s.Dismiss(n.ID) }),
+		})
+	}
+	return items, err
+}
+
+// Learning asks where a suggested learning applies. The suggestion comes first.
+func Learning(id string) View {
+	return func(s *store.Store) (Screen, error) {
+		screen := Screen{Title: "LEARNING"}
+		n, err := s.Notice(id)
+		if err != nil {
+			return screen, err
+		}
+		workspaces, err := s.Workspaces()
+		if err != nil {
+			return screen, err
+		}
+		projects, err := s.Projects()
+		if err != nil {
+			return screen, err
+		}
+		scopes := []store.Scope{store.Global}
+		for _, w := range workspaces {
+			scopes = append(scopes, store.WorkspaceScope(w.ID))
+		}
+		for _, p := range projects {
+			scopes = append(scopes, store.ProjectScope(p.ID))
+		}
+		var items []Item
+		for _, c := range scopes {
+			item := Item{Label: c.String(), Enter: Save(func() error { return s.Approve(id, c, n.Text) })}
+			if c.String() == n.Scope {
+				item.Detail = "suggested"
+				items = append([]Item{item}, items...)
+			} else {
+				items = append(items, item)
+			}
+		}
+		screen.Subtitle = n.From
+		screen.Sections = []Section{{Title: n.Text}, {Title: "Approve for", Items: items}}
+		screen.Actions = []Action{
+			{"e", "rewrite", Ask(Form{
+				Title:  "Rewrite and approve for " + n.Scope,
+				Fields: []string{"Learning"},
+				Submit: func(v []string, _ io.Reader, _ io.Writer) error {
+					c, err := s.Scope(n.Scope)
+					if err != nil {
+						return err
+					}
+					return s.Approve(id, c, v[0])
+				},
+				Done: Back,
+			})},
+			{"x", "discard", Save(func() error { return s.Dismiss(id) })},
+		}
+		return screen, nil
+	}
+}
+
+// ImpactNotice lets the person act on a signaled impact, or discard it.
+func ImpactNotice(id string) View {
+	return func(s *store.Store) (Screen, error) {
+		screen := Screen{Title: "SIGNALED IMPACT"}
+		n, err := s.Notice(id)
+		if err != nil {
+			return screen, err
+		}
+		screen.Subtitle = n.From
+		screen.Sections = []Section{{Title: n.Text}, {Title: "What to do", Items: []Item{
+			{Label: "Create a task in " + n.Workspace, Enter: Save(func() error {
+				if _, err := s.AddTask(n.Workspace, n.Text, n.From); err != nil {
+					return err
+				}
+				return s.Dismiss(id)
+			})},
+			{Label: "Discard", Enter: Save(func() error { return s.Dismiss(id) })},
+		}}}
+		return screen, nil
+	}
+}

@@ -1,0 +1,253 @@
+package launch
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+)
+
+// self is the command an agent uses to call Rock Candy back.
+func self() string {
+	path, err := os.Executable()
+	if err != nil {
+		return "rock-candy"
+	}
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}
+
+// writeContext saves what both agents read on start. Claude Code imports the
+// file that Codex reads, so the content exists once.
+func writeContext(dir, content string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte(content), 0o600); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("@AGENTS.md\n"), 0o600)
+}
+
+// Context describes a task, a workspace (nil task) or everything (empty
+// workspace). Every session pays for it, so it carries rules and short indexes,
+// and only points to the rest.
+func Context(s *store.Store, workspace string, task *store.Task) (string, error) {
+	if workspace == "" {
+		return globalContext(s)
+	}
+	w, err := s.Workspace(workspace)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if task != nil {
+		fmt.Fprintf(&b, "# Task: %s\n", task.Title)
+		if task.Source != "" {
+			fmt.Fprintf(&b, "Source: %s\n", task.Source)
+		}
+		fmt.Fprintf(&b, "Workspace: %s. %s\n", w.Name, w.Description)
+	} else {
+		fmt.Fprintf(&b, "# Workspace: %s\n%s\n", w.Name, w.Description)
+	}
+
+	scopes := []store.Scope{store.Global, store.WorkspaceScope(w.ID)}
+	b.WriteString("\n## Projects\n")
+	for _, id := range w.Projects {
+		p, err := s.Project(id)
+		if err != nil {
+			return "", err
+		}
+		place := p.Path
+		if task != nil && slices.Contains(task.Projects, id) {
+			place = "./" + id + " (worktree on branch " + task.Branch() + ", change it here)"
+			scopes = append(scopes, store.ProjectScope(id))
+		} else if task != nil && place != "" {
+			place += " (not part of the task, read only)"
+		} else if place == "" {
+			place = "not on this machine"
+		}
+		fmt.Fprintf(&b, "- %s: %s", p.Name, place)
+		if index := s.Index(store.ProjectScope(id)); index != "" {
+			fmt.Fprintf(&b, "; index: %s", index)
+		}
+		using, err := s.WorkspacesUsing(id)
+		if err != nil {
+			return "", err
+		}
+		var others []string
+		for _, o := range using {
+			if o.ID != w.ID {
+				others = append(others, o.Name)
+			}
+		}
+		if len(others) > 0 {
+			fmt.Fprintf(&b, "; also used by: %s", strings.Join(others, ", "))
+		}
+		b.WriteString("\n")
+	}
+
+	if index := s.Index(store.WorkspaceScope(w.ID)); index != "" {
+		data, err := os.ReadFile(index)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "\n## How the projects relate\nFiles below are in %s\n\n%s\n", filepath.Dir(index), strings.TrimSpace(string(data)))
+	}
+
+	links, err := s.Links(w)
+	if err != nil {
+		return "", err
+	}
+	if len(links) > 0 {
+		b.WriteString("\n## Documents and links\n")
+		for _, l := range links {
+			target := l.Target
+			if !strings.Contains(target, "://") {
+				target = filepath.Join(s.ScopeDir(w.ID), target)
+			}
+			fmt.Fprintf(&b, "- %s: %s\n", l.Title, target)
+		}
+	}
+	if err := writeTools(&b, s, w.ID); err != nil {
+		return "", err
+	}
+	if err := writeRules(&b, s, w.ID, scopes); err != nil {
+		return "", err
+	}
+	from := w.ID
+	if task != nil {
+		from += "/" + task.ID
+	}
+	fmt.Fprintf(&b, `
+## Working here
+- Start from the indexes and open only the files they point to for the subject at hand.
+- Save documents about the workspace in %s. Documents about one project go in its repository.
+- When I teach or correct something that will matter in other tasks, suggest it in one short sentence:
+  %s learn "<sentence>" --scope workspace:%s --from %s
+  Other scopes: global, or project:<id> (%s). I approve it later.
+`, filepath.Join(s.ScopeDir(w.ID), "docs"), self(), w.ID, from, strings.Join(w.Projects, ", "))
+	return b.String(), nil
+}
+
+func globalContext(s *store.Store) (string, error) {
+	workspaces, err := s.Workspaces()
+	if err != nil {
+		return "", err
+	}
+	projects, err := s.Projects()
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("# Rock Candy: all workspaces\n\n## Workspaces\n")
+	for _, w := range workspaces {
+		fmt.Fprintf(&b, "- %s: %s Projects: %s", w.Name, w.Description, strings.Join(w.Projects, ", "))
+		if index := s.Index(store.WorkspaceScope(w.ID)); index != "" {
+			fmt.Fprintf(&b, "; index: %s", index)
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("\n## Projects\n")
+	for _, p := range projects {
+		place := p.Path
+		if place == "" {
+			place = "not on this machine"
+		}
+		fmt.Fprintf(&b, "- %s: %s", p.ID, place)
+		if index := s.Index(store.ProjectScope(p.ID)); index != "" {
+			fmt.Fprintf(&b, "; index: %s", index)
+		}
+		b.WriteString("\n")
+	}
+	if err := writeTools(&b, s, ""); err != nil {
+		return "", err
+	}
+	if err := writeRules(&b, s, "", []store.Scope{store.Global}); err != nil {
+		return "", err
+	}
+	fmt.Fprintf(&b, `
+## Working here
+- Start from the indexes and open only the files they point to for the subject at hand.
+- When planning a product, say which existing projects could be part of it and why.
+- When I teach or correct something that will matter later, suggest it in one short sentence:
+  %s learn "<sentence>" --scope global
+  Other scopes: workspace:<id> or project:<id>. I approve it later.
+`, self())
+	return b.String(), nil
+}
+
+func writeTools(b *strings.Builder, s *store.Store, workspace string) error {
+	tools, err := s.AvailableTools(workspace)
+	if err != nil || len(tools) == 0 {
+		return err
+	}
+	b.WriteString("\n## Tools\nUse one when I ask for it.\n")
+	for _, t := range tools {
+		use := "follow " + t.PromptPath()
+		if t.Prompt == "" {
+			use = "run " + strings.Join(interpreter(t.ScriptPath()), " ")
+			for _, p := range t.Params {
+				use += " <" + p + ">"
+			}
+		}
+		if t.ChangesData {
+			use += " (changes data: confirm with me first)"
+		}
+		fmt.Fprintf(b, "- %s: %s", t.Name, use)
+		if t.When != "" {
+			fmt.Fprintf(b, ". When: %s", t.When)
+		}
+		b.WriteString("\n")
+	}
+	return nil
+}
+
+// writeRules adds instructions and learnings, from the widest scope to the narrowest.
+func writeRules(b *strings.Builder, s *store.Store, workspace string, scopes []store.Scope) error {
+	var rules strings.Builder
+	places := []string{""}
+	if workspace != "" {
+		places = append(places, workspace)
+	}
+	for _, place := range places {
+		text, err := s.ReadInstructions(place)
+		if err != nil {
+			return err
+		}
+		if text != "" {
+			title := "global"
+			if place != "" {
+				title = "workspace"
+			}
+			fmt.Fprintf(&rules, "\n### Instructions (%s)\n%s\n", title, demote(text))
+		}
+	}
+	for _, c := range scopes {
+		text, err := s.Learnings(c)
+		if err != nil {
+			return err
+		}
+		if text != "" {
+			fmt.Fprintf(&rules, "\n### Learnings (%s)\n%s\n", c, text)
+		}
+	}
+	if rules.Len() > 0 {
+		b.WriteString("\n## Rules\nAll of them apply. If two conflict, the narrower scope wins: project, then workspace, then global.\n")
+		b.WriteString(rules.String())
+	}
+	return nil
+}
+
+// demote fits the headings of an instructions file under ours.
+func demote(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, "#") {
+			lines[i] = "###" + line
+		}
+	}
+	return strings.Join(lines, "\n")
+}

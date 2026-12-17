@@ -1,0 +1,245 @@
+package launch
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+)
+
+// session opens an agent in dir, with access to the workspace's projects and
+// knowledge. The prompt is optional.
+func session(s *store.Store, a Agent, workspace, dir, prompt string, extra ...string) (*exec.Cmd, error) {
+	dirs := slices.Concat([]string{s.KnowledgeDir(store.Global)}, extra)
+	var projects []string
+	if workspace == "" {
+		all, err := s.Projects()
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range all {
+			projects = append(projects, p.ID)
+		}
+	} else {
+		w, err := s.Workspace(workspace)
+		if err != nil {
+			return nil, err
+		}
+		projects = w.Projects
+		dirs = append(dirs, s.ScopeDir(w.ID))
+	}
+	for _, id := range projects {
+		p, err := s.Project(id)
+		if err != nil {
+			return nil, err
+		}
+		dirs = append(dirs, p.Path, s.KnowledgeDir(store.ProjectScope(id)))
+	}
+	return agentCommand(a, dir, prompt, dirs), nil
+}
+
+func agentCommand(a Agent, dir, prompt string, dirs []string) *exec.Cmd {
+	var args []string
+	if prompt != "" {
+		args = append(args, prompt)
+	}
+	for _, d := range dirs {
+		if info, err := os.Stat(d); err == nil && info.IsDir() && d != dir {
+			args = append(args, "--add-dir", d)
+		}
+	}
+	cmd := exec.Command(a.ID, args...)
+	cmd.Dir = dir
+	return cmd
+}
+
+// Workspace opens an agent on a workspace, or on everything when empty.
+func Workspace(s *store.Store, workspace string, a Agent) (*exec.Cmd, error) {
+	return withContext(s, a, workspace, "")
+}
+
+func withContext(s *store.Store, a Agent, workspace, prompt string, extra ...string) (*exec.Cmd, error) {
+	content, err := Context(s, workspace, nil)
+	if err != nil {
+		return nil, err
+	}
+	dir := s.ScopeDir(workspace)
+	if err := writeContext(dir, content); err != nil {
+		return nil, err
+	}
+	return session(s, a, workspace, dir, prompt, extra...)
+}
+
+// Task opens an agent in the task's folder. Call PrepareTask before.
+func Task(s *store.Store, t store.Task, a Agent) (*exec.Cmd, error) {
+	content, err := Context(s, t.Workspace, &t)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeContext(s.TaskDir(t), content); err != nil {
+		return nil, err
+	}
+	return session(s, a, t.Workspace, s.TaskDir(t), "")
+}
+
+// BuildKnowledge opens an agent that writes or updates a base. Call done when
+// the agent closes.
+func BuildKnowledge(s *store.Store, c store.Scope, a Agent) (cmd *exec.Cmd, done func(), err error) {
+	dir := s.KnowledgeDir(c)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, nil, err
+	}
+	if c.Kind == "workspace" {
+		prompt, dirs, err := workspacePrompt(s, c)
+		if err != nil {
+			return nil, nil, err
+		}
+		return agentCommand(a, dir, prompt, dirs), func() {}, nil
+	}
+	if c.Kind != "project" {
+		return nil, nil, errors.New("only projects and workspaces have a base to build")
+	}
+	p, err := s.Project(c.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	src, commit, done, err := s.Checkout(p)
+	if err != nil {
+		return nil, nil, err
+	}
+	var b strings.Builder
+	if from := s.BuiltFrom(p); from != "" {
+		fmt.Fprintf(&b, "Update the knowledge base of the project %s, in %s.\n", p.Name, dir)
+		fmt.Fprintf(&b, "Start with `git -C %s diff --stat %s %s` and rewrite only what those changes affect.\n", src, from, commit)
+	} else {
+		fmt.Fprintf(&b, "Build the knowledge base of the project %s, in %s.\n", p.Name, dir)
+	}
+	fmt.Fprintf(&b, "The code is in %s. It is a temporary copy: read it, but do not change it or mention its path.\n", src)
+	b.WriteString(format)
+	b.WriteString(`- index.md: what the project does in up to three sentences, how to run and test it, then the list of files.
+- Useful subjects, when they exist: contracts it offers, contracts it consumes, main flows, data, configuration, conventions.
+- Check in the code what the repository's documentation says. Note a divergence as "Outdated doc: ...".
+`)
+	fmt.Fprintf(&b, "When done, run: %s knowledge finish %s --commit %s\nIf it reports problems, fix them and run it again.\n", self(), c, commit)
+	return agentCommand(a, dir, b.String(), []string{src}), done, nil
+}
+
+// format holds the rules shared by every base.
+var format = fmt.Sprintf(`Agents will read this base in every task, so each token counts.
+- index.md: up to %d bytes. One line per file, saying when to open it.
+- One .md file per subject, up to %d bytes, in the same folder. Create only those that save a search.
+- Point to `+"`path:Symbol`"+` instead of copying code. Leave out what names and folders already show.
+- Write in the language of the project's documentation. Never include credentials.
+- Do not touch learnings.md or state.yaml.
+`, store.MaxIndexBytes, store.MaxTopicBytes)
+
+func workspacePrompt(s *store.Store, c store.Scope) (string, []string, error) {
+	w, err := s.Workspace(c.ID)
+	if err != nil {
+		return "", nil, err
+	}
+	var b strings.Builder
+	var dirs []string
+	fmt.Fprintf(&b, "Build or update the knowledge base of the workspace %s (%s), in %s. It describes how its projects relate.\nProjects:\n",
+		w.Name, w.Description, s.KnowledgeDir(c))
+	for _, id := range w.Projects {
+		p, err := s.Project(id)
+		if err != nil {
+			return "", nil, err
+		}
+		index := s.Index(store.ProjectScope(id))
+		if index == "" {
+			return "", nil, fmt.Errorf("build the base of %s first", p.Name)
+		}
+		fmt.Fprintf(&b, "- %s: index %s; code %s\n", p.Name, index, p.Path)
+		dirs = append(dirs, filepath.Dir(index), p.Path)
+	}
+	if docs := filepath.Join(s.ScopeDir(w.ID), "docs"); len(w.Projects) > 0 {
+		fmt.Fprintf(&b, "Documents, if any: %s\n", docs)
+		dirs = append(dirs, docs)
+	}
+	b.WriteString("Read the projects' indexes first, and open code only to confirm a contract between two projects.\n")
+	b.WriteString(format)
+	b.WriteString(`- index.md: who calls whom and through what (endpoint, event, table), then the list of files.
+- Useful subjects, when they exist: end-to-end flows, shared contracts, what to check when changing each project.
+- Do not repeat what the projects' bases say. Mark as "Unconfirmed" any relation you did not see in code or documents.
+`)
+	fmt.Fprintf(&b, "When done, run: %s knowledge finish %s\nIf it reports problems, fix them and run it again.\n", self(), c)
+	return b.String(), dirs, nil
+}
+
+// AnalyzeImpact runs an agent without interaction and without permission to
+// change anything, and saves its report. It may take a few minutes.
+func AnalyzeImpact(s *store.Store, t store.Task, i store.Impact, a Agent) error {
+	report := s.ImpactReport(t, i)
+	if err := os.MkdirAll(filepath.Dir(report), 0o700); err != nil {
+		return err
+	}
+	running := report + ".running"
+	if err := os.WriteFile(running, nil, 0o600); err != nil {
+		return err
+	}
+	defer os.Remove(running)
+	text, err := analyze(s, t, i, a, strings.TrimSuffix(report, ".md")+".diff")
+	if err != nil {
+		text = "The analysis failed: " + err.Error() + "\n"
+	}
+	return errors.Join(err, os.WriteFile(report, []byte(text), 0o600))
+}
+
+func analyze(s *store.Store, t store.Task, i store.Impact, a Agent, diffFile string) (string, error) {
+	diff, err := s.Diff(t, i.Project.ID)
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(diffFile, []byte(diff), 0o600); err != nil {
+		return "", err
+	}
+	context, err := Context(s, i.Workspace.ID, nil)
+	if err != nil {
+		return "", err
+	}
+	prompt := fmt.Sprintf(`The task %q changes the project %s, which the workspace %s also uses. Find out whether the change can break that workspace.
+The change is in %s. Do not change any file.
+Answer with: a verdict (impact, no impact or uncertain); where, as project and path:Symbol; why; and what to do. Up to 300 words, without assuming what you did not verify.
+
+About the workspace:
+
+%s`, t.Title, i.Project.Name, i.Workspace.Name, diffFile, context)
+	cmd, err := session(s, a, i.Workspace.ID, s.TaskDir(t), prompt)
+	if err != nil {
+		return "", err
+	}
+	if a.ID == "claude" {
+		cmd.Args = append(slices.Insert(cmd.Args, 1, "-p"), "--allowedTools", "Read", "Grep", "Glob")
+	} else {
+		cmd.Args = slices.Insert(cmd.Args, 1, "exec", "--sandbox", "read-only", "--skip-git-repo-check")
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()+" "+string(out)))
+	}
+	return string(out), nil
+}
+
+// StartImpact runs AnalyzeImpact in another process, so work can go on.
+func StartImpact(t store.Task, i store.Impact, a Agent) error {
+	path, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(path, "task", "impact", t.Workspace, t.ID, i.Project.ID, i.Workspace.ID, "--agent", a.ID)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
+}

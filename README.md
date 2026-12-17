@@ -1,0 +1,90 @@
+# Rock Candy
+
+A local workbench that organizes repositories, documents, links and routines into workspaces, and opens coding agents (Claude Code or Codex) with the right context.
+
+- **Project:** a repository, registered once and shared by any number of workspaces.
+- **Workspace:** an end-to-end product: its projects, documents, links, tools, instructions, tasks and knowledge.
+- **Global:** what applies to every workspace.
+
+## Start
+
+```sh
+go install .
+rock-candy          # opens the interface
+rock-candy help     # lists every command
+```
+
+It needs git and at least one agent. To try it with fictional data, run `scripts/demo.sh`.
+
+1. Press `p` to register projects and `n` to create a workspace.
+2. Open the workspace and press `p` to add projects, `l` for documents and links.
+3. Open each project and build its knowledge base, then build the workspace's.
+4. Press `n` in the workspace to create a task, add its projects and press `a` to open the agent.
+
+Press `a` on the home screen or in a workspace to ask questions and plan without a task.
+
+## Tasks
+
+Each project of a task gets a git worktree on the branch `task/<name>`, created from the remote's main branch, so tasks never share a working folder. Ignored files such as `.env` do not come along; set a setup command in the project to copy them:
+
+```sh
+rock-candy project setup my-project 'cp "$ROCK_CANDY_SOURCE/.env" . && npm install'
+```
+
+Archiving removes clean worktrees only. Branches and unsaved changes stay.
+
+If a task changes a project that another workspace uses, the task shows a possible impact. You choose to analyze it in the background with a read-only agent, signal it to the other workspace, or ignore it.
+
+## Instructions
+
+Press `e` to write standards and the routine for the start, middle and end of a task, such as creating a card, opening the pull request and moving the card. Workspace instructions add to the global ones. The agent follows them with its own tools and MCP servers.
+
+## Knowledge
+
+A base is a short `index.md` plus small files by subject, with size limits that are checked when it is saved. Agents receive the workspace's index and open the rest only when needed. A base records the commit it was built from, shows when it is outdated and is updated from what changed.
+
+When you teach something, the agent suggests it as a learning. It waits on the home screen until you approve it for a project, a workspace or everything.
+
+## Tools
+
+A tool is a reusable routine, global or of one workspace:
+
+- **script:** runs in the terminal and receives the parameters in order (`$1`, `$2`...)
+- **prompt:** opens the agent on a routine
+- **prompt + script:** the agent follows the routine and uses the script
+
+Files are copied into the tool's folder. If a script needs other files, copy them there too. Do not store credentials in tools; take their path as a parameter.
+
+## Documents
+
+Added documents are copied to the workspace's `docs` folder, and the copy is refreshed from the original on sync and export, so edit the original while it exists. Any other file in that folder, including those written by an agent, shows up by itself.
+
+## Another machine
+
+```sh
+rock-candy sync init git@github.com:you/state.git     # first time
+rock-candy sync                                       # sends, receives and clones what is missing
+rock-candy sync clone git@github.com:you/state.git    # on the new machine
+```
+
+Use a **private** repository. Task folders, clones and this machine's paths are not sent.
+
+## Sharing a workspace
+
+```sh
+rock-candy workspace export my-product my-product.zip
+rock-candy workspace import my-product.zip
+```
+
+The file has everything in that workspace and its projects' registrations and knowledge. Global content, project setup commands and hidden files are left out. Review it for sensitive data before sending, and review instructions and tools before using what you receive. The other person needs access to the repositories.
+
+## Data
+
+Everything is plain YAML and Markdown in `~/.rock-candy`, or in `$ROCK_CANDY_HOME`. Temporary checkouts go to `/tmp/rock-candy`.
+
+## Code
+
+- `internal/store`: the data, git and sync
+- `internal/launch`: the context and commands for agents, scripts and the editor
+- `internal/tui/engine.go`: drawing, navigation and forms, the same for every screen
+- `internal/tui/*.go`: what each screen shows and does
