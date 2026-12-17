@@ -35,7 +35,7 @@ type Section struct {
 	Title string
 	Empty string
 	Items []Item
-	// Side puts the section in the right column when the window is wide.
+	// Side puts the section in the left column when the window is wide.
 	Side bool
 }
 
@@ -261,10 +261,14 @@ func (m *Model) screenKey(key string) tea.Cmd {
 		}
 	case "?":
 		m.keys = true
-	case "tab", "right":
+	case "tab":
 		m.jump(1)
-	case "shift+tab", "left":
+	case "shift+tab":
 		m.jump(-1)
+	case "left":
+		m.column(true)
+	case "right":
+		m.column(false)
 	case "q":
 		return tea.Quit
 	case "esc":
@@ -446,7 +450,7 @@ func Preview(title string, build func() (string, error), run Effect) Effect {
 }
 
 // sections applies the filter. Sections without items, used as text, stay.
-// Side sections come last, as they are drawn, so the arrows follow the eye.
+// Side sections come last, so the cursor starts on the main ones.
 func (m *Model) sections() []Section {
 	all := slices.Clone(m.screen.Sections)
 	slices.SortStableFunc(all, func(a, b Section) int {
@@ -490,6 +494,19 @@ func (m *Model) action(key string) (Action, bool) {
 		}
 	}
 	return Action{}, false
+}
+
+// column moves the cursor to the first item of the side (left) or main
+// (right) column.
+func (m *Model) column(side bool) {
+	n := 0
+	for _, s := range m.sections() {
+		if s.Side == side && len(s.Items) > 0 {
+			m.stack[len(m.stack)-1].cursor = n
+			return
+		}
+		n += len(s.Items)
+	}
 }
 
 // jump moves the cursor to the first item of the next or previous section.

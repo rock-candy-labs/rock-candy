@@ -47,7 +47,7 @@ func state(text string) (lipgloss.TerminalColor, string) {
 	return nil, ""
 }
 
-const wideLayout = 100 // from this width, side sections get their own column
+const wideLayout = 100 // from this width, side sections get their own column, on the left
 
 func (m *Model) View() string {
 	width := m.width
@@ -185,7 +185,8 @@ func keyBar(keys [][2]string, width int) []string {
 }
 
 // panels draws the sections as boxes, in one or two columns, and scrolls
-// each column so that the selected line stays visible.
+// each column so that the selected line stays visible. When wide, the side
+// sections go to the left and the main ones, such as tasks, to the right.
 func (m *Model) panels(width, room int) []string {
 	sections := m.sections()
 	side, main := false, false
@@ -193,18 +194,19 @@ func (m *Model) panels(width, room int) []string {
 		side, main = side || s.Side, main || !s.Side
 	}
 	wide := width >= wideLayout && side && main
-	leftWidth := width
+	mainWidth := width
 	if wide {
-		leftWidth = width * 3 / 5
+		mainWidth = width * 3 / 5
 	}
+	sideWidth := width - mainWidth - 1
 	cursor := m.stack[len(m.stack)-1].cursor
-	var left, right []string
-	leftSel, rightSel := -1, -1
+	var mainLines, sideLines []string
+	mainSel, sideSel := -1, -1
 	n := 0
 	for _, s := range sections {
-		column, sel, w := &left, &leftSel, leftWidth
+		column, sel, w := &mainLines, &mainSel, mainWidth
 		if wide && s.Side {
-			column, sel, w = &right, &rightSel, width-leftWidth-1
+			column, sel, w = &sideLines, &sideSel, sideWidth
 		}
 		lines, selected := section(s, w, cursor-n)
 		if selected >= 0 {
@@ -213,21 +215,21 @@ func (m *Model) panels(width, room int) []string {
 		*column = append(*column, lines...)
 		n += len(s.Items)
 	}
-	left = fit(left, leftSel, room)
+	mainLines = fit(mainLines, mainSel, room)
 	if !wide {
-		return left
+		return mainLines
 	}
-	right = fit(right, rightSel, room)
+	sideLines = fit(sideLines, sideSel, room)
 	var out []string
-	for i := range max(len(left), len(right)) {
+	for i := range max(len(mainLines), len(sideLines)) {
 		l, r := "", ""
-		if i < len(left) {
-			l = left[i]
+		if i < len(sideLines) {
+			l = sideLines[i]
 		}
-		if i < len(right) {
-			r = right[i]
+		if i < len(mainLines) {
+			r = mainLines[i]
 		}
-		out = append(out, l+strings.Repeat(" ", max(leftWidth-lipgloss.Width(l), 0))+" "+r)
+		out = append(out, l+strings.Repeat(" ", max(sideWidth-lipgloss.Width(l), 0))+" "+r)
 	}
 	return out
 }
@@ -408,7 +410,7 @@ func (m *Model) keysView(width int) []string {
 		groups = append(groups, group{g.Title, keys})
 	}
 	groups = append(groups, group{"Move", [][2]string{
-		{"↑↓ j k", "move"}, {"tab ←→", "next or previous panel"}, {"/", "search"}, {"esc", "back"}, {"q", "quit"},
+		{"↑↓ j k", "move"}, {"tab", "next panel"}, {"←→", "left or right column"}, {"/", "search"}, {"esc", "back"}, {"q", "quit"},
 	}})
 	// Each group is a block; the blocks fill two columns when there is room.
 	var blocks [][]string
