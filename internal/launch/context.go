@@ -143,7 +143,10 @@ func Context(s *store.Store, workspace string, task *store.Task) (string, error)
 - When I teach or correct something that will matter in other tasks, suggest it in one short sentence:
   %s learn "<sentence>" --scope workspace:%s --from %s
   Other scopes: global, or project:<id>%s. I approve it later.
-`, filepath.Join(s.ScopeDir(w.ID), "docs"), self(), w.ID, from, ids(w.Projects))
+- If the code depends on a repository that is not listed above, such as a service it calls, suggest it once,
+  with where you saw it. Do not clone or register it yourself:
+  %s project suggest <git address> --workspace %s --why "<path:Symbol and what it uses>" --from %s
+`, filepath.Join(s.ScopeDir(w.ID), "docs"), self(), w.ID, from, ids(w.Projects), self(), w.ID, from)
 	return b.String(), nil
 }
 
@@ -206,7 +209,9 @@ func globalContext(s *store.Store) (string, error) {
 - When I teach or correct something that will matter later, suggest it in one short sentence:
   %s learn "<sentence>" --scope global
   Other scopes: workspace:<id> or project:<id>. I approve it later.
-`, self())
+- If a workspace depends on a repository it does not list, suggest it once, with where you saw it:
+  %s project suggest <git address> --workspace <id> --why "<path:Symbol and what it uses>"
+`, self(), self())
 	return b.String(), nil
 }
 

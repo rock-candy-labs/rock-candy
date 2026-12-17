@@ -136,3 +136,23 @@ func TestLinks(t *testing.T) {
 		t.Errorf("links = %v", w.Links)
 	}
 }
+
+func TestAddEveryRepositoryInAFolder(t *testing.T) {
+	s := &Store{Root: t.TempDir()}
+	folder := t.TempDir()
+	for _, name := range []string{"a", "b", "c"} {
+		run(t, "git", "init", "-q", filepath.Join(folder, name))
+	}
+	put(t, filepath.Join(folder, "notes", "x.md"), "x")
+	add(t, s, filepath.Join(folder, "a"), "")
+	added, err := s.AddProjects(folder, "", strings.NewReader(""), io.Discard)
+	if err != nil || len(added) != 2 {
+		t.Fatalf("added = %v, %v", added, err)
+	}
+	if _, err := s.AddProjects(folder, "", strings.NewReader(""), io.Discard); err == nil {
+		t.Error("nothing new should be an error")
+	}
+	if _, err := s.AddProjects(t.TempDir(), "", strings.NewReader(""), io.Discard); err == nil {
+		t.Error("an empty folder should be an error")
+	}
+}

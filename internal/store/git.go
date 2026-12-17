@@ -12,6 +12,57 @@ import (
 	"strings"
 )
 
+// AddProjects registers a repository, or every repository directly inside a
+// folder, such as one where several projects are cloned. Those already
+// registered are skipped; a failure does not stop the others.
+func (s *Store) AddProjects(source, name string, in io.Reader, out io.Writer) ([]Project, error) {
+	if IsRemote(source) {
+		p, err := s.AddProject(source, name, in, out)
+		return []Project{p}, err
+	}
+	dir, err := absolute(strings.TrimSpace(source))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := git(dir, "rev-parse", "--show-toplevel"); err == nil {
+		p, err := s.AddProject(dir, name, in, out)
+		return []Project{p}, err
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%s does not exist", dir)
+	} else if err != nil {
+		return nil, err
+	}
+	var added []Project
+	var failed []error
+	for _, e := range entries {
+		repo := filepath.Join(dir, e.Name())
+		if !e.IsDir() || !exists(filepath.Join(repo, ".git")) {
+			continue
+		}
+		if _, known := s.projectAt(repo); known {
+			continue
+		}
+		p, err := s.AddProject(repo, "", in, out)
+		if err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", e.Name(), err))
+			continue
+		}
+		added = append(added, p)
+	}
+	if len(added) == 0 && len(failed) == 0 {
+		return nil, fmt.Errorf("%s is not a git repository and has none inside it, or they are all registered", dir)
+	}
+	return added, errors.Join(failed...)
+}
+
+// DefaultName is the last part of a folder or git address, without .git.
+func DefaultName(source string) string {
+	source = strings.TrimSuffix(strings.TrimSpace(source), "/")
+	return strings.TrimSuffix(source[strings.LastIndexAny(source, "/:")+1:], ".git")
+}
+
 // IsRemote tells a git address from a local path.
 func IsRemote(source string) bool {
 	source = strings.TrimSpace(source)
@@ -36,7 +87,7 @@ func (s *Store) AddProject(source, name string, in io.Reader, out io.Writer) (Pr
 		}
 	}
 	if name == "" {
-		name = strings.TrimSuffix(source[strings.LastIndexAny(source, "/:")+1:], ".git")
+		name = DefaultName(source)
 	}
 	p := Project{ID: Slug(name), Name: name, Path: source}
 	if p.ID == "" {

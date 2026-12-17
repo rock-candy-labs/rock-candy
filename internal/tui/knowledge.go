@@ -41,12 +41,15 @@ func inboxItems(s *store.Store) ([]Item, error) {
 	notices, err := s.Inbox()
 	var items []Item
 	for _, n := range notices {
-		view := Learning(n.ID)
-		if n.Kind == "impact" {
+		view, label := Learning(n.ID), n.Text
+		switch n.Kind {
+		case "impact":
 			view = ImpactNotice(n.ID)
+		case "project":
+			view, label = ProjectNotice(n.ID), "Add "+store.DefaultName(n.Address)+" to "+n.Workspace+"?"
 		}
 		items = append(items, Item{
-			Label: n.Text, Detail: n.Kind, Enter: Open(view),
+			Label: label, Detail: n.Kind, Enter: Open(view),
 			Remove: confirm("Discard? "+n.Text, func() error { return s.Dismiss(n.ID) }),
 		})
 	}
@@ -104,6 +107,33 @@ func Learning(id string) View {
 			})},
 			{"x", "discard", Save(func() error { return s.Dismiss(id) })},
 		}
+		return screen, nil
+	}
+}
+
+// ProjectNotice lets the person add a repository an agent found, or discard it.
+func ProjectNotice(id string) View {
+	return func(s *store.Store) (Screen, error) {
+		screen := Screen{Title: "SUGGESTED PROJECT"}
+		n, err := s.Notice(id)
+		if err != nil {
+			return screen, err
+		}
+		screen.Subtitle = n.From
+		screen.Sections = []Section{{Title: n.Address}, {Title: n.Text}, {Title: "What to do", Items: []Item{
+			{Label: "Add to " + n.Workspace, Detail: "clones it if needed", Enter: Ask(Form{
+				Title:    "Add " + n.Address + " to " + n.Workspace,
+				Fields:   []string{"Name"},
+				Values:   []string{store.DefaultName(n.Address)},
+				Terminal: always,
+				Submit: func(v []string, in io.Reader, out io.Writer) error {
+					_, err := s.AcceptProject(id, v[0], in, out)
+					return err
+				},
+				Done: Back,
+			})},
+			{Label: "Discard", Enter: Save(func() error { return s.Dismiss(id) })},
+		}}}
 		return screen, nil
 	}
 }

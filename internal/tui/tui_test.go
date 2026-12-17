@@ -49,7 +49,7 @@ func TestBuildWorkspaceFromTheInterface(t *testing.T) {
 	press(m, "n", "Team q", "enter", "enter")
 	see(t, m, "Team q")
 
-	press(m, "enter", "p", "enter") // open workspace, pick the project
+	press(m, "enter", "p", "enter", "esc") // open workspace, pick the project, leave the picker
 	see(t, m, "TEAM Q")
 	see(t, m, dir)
 
@@ -69,7 +69,7 @@ func TestFormKeepsValuesOnError(t *testing.T) {
 	m := New(&store.Store{Root: t.TempDir()}, Home)
 	press(m, "p", "/nope", "enter", "enter")
 	see(t, m, "/nope")
-	see(t, m, "is not a git repository")
+	see(t, m, "/nope does not exist")
 }
 
 func TestSelectedLineStaysVisible(t *testing.T) {
@@ -209,7 +209,7 @@ func TestPreviewShowsWhatRunsAndScrolls(t *testing.T) {
 	see(t, m, "cd "+s.Root)
 	see(t, m, "Plan this task and do not change any code")
 	press(m, " ", " ", " ")
-	see(t, m, "Working here")
+	see(t, m, "Do not clone")
 	press(m, "pgup", "pgup", "pgup")
 	see(t, m, "COMMAND")
 	if _, err := os.Stat(filepath.Join(s.Root, "tasks", "one", "limit-loans", "AGENTS.md")); err == nil {
@@ -275,5 +275,47 @@ func TestDocsNamesAreSuggestedFromProjects(t *testing.T) {
 	}
 	if got := complete(0, "ha"); strings.Join(got, ",") != "handbook" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestAcceptSuggestedProject(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "payments")
+	if err := exec.Command("git", "init", "-q", source).Run(); err != nil {
+		t.Fatal(err)
+	}
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SuggestProject("one", source, "loans calls /payments", "one/t"); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Home)
+	see(t, m, "Add payments to one?")
+	press(m, "enter")
+	see(t, m, "loans calls /payments")
+	press(m, "enter")
+	see(t, m, "Name: payments")
+}
+
+func TestPickSeveralProjects(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	folder := t.TempDir()
+	for _, name := range []string{"a", "b", "c"} {
+		if err := exec.Command("git", "init", "-q", filepath.Join(folder, name)).Run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.AddProjects(folder, "", strings.NewReader(""), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Workspace("one"))
+	press(m, "p", "enter", "enter", "enter")
+	see(t, m, "All registered projects are in this workspace")
+	if w, _ := s.Workspace("one"); len(w.Projects) != 3 {
+		t.Errorf("projects = %v", w.Projects)
 	}
 }

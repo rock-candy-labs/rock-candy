@@ -145,7 +145,7 @@ func TestContextCarriesRulesAndPointsToTheRest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"FREE TEXT", "docs: ./auth/handbook", "./auth (worktree", "also used by: Two", "RELATIONS", "PROJECT RULE", "knowledge/index.md", "--from one/t"} {
+	for _, want := range []string{"FREE TEXT", "project suggest <git address> --workspace one", "docs: ./auth/handbook", "./auth (worktree", "also used by: Two", "RELATIONS", "PROJECT RULE", "knowledge/index.md", "--from one/t"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}

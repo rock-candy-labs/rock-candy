@@ -19,12 +19,13 @@ import (
 
 const usage = `Usage: rock-candy opens the interface. Commands:
 
-  project add <folder|git address> [--name N]
+  project add <folder|git address> [--name N]             a folder of repositories adds them all
   project list
   project setup <project> <command>                      prepares each new worktree
   project rename <project> <name>
   project remove <project>                               keeps the repository folder
   project fetch [<project>...]                           updates what the remotes have
+  project suggest <git address> --workspace W --why TEXT [--from F]   used by agents
 
   workspace add <name> [--description D]
   workspace list
@@ -62,7 +63,7 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   knowledge finish <scope> [--commit C]                  used by the agent
   learn <sentence> --scope <scope> [--from F]            suggests a learning
   inbox list
-  inbox approve <id> [--scope <scope>]
+  inbox approve <id> [--scope <scope>] [--name N]
   inbox discard <id>
 
   sync init <git address>                                starts versioning your data
@@ -101,6 +102,7 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 	scope := flags.String("scope", "", "")
 	from := flags.String("from", "", "")
 	commit := flags.String("commit", "", "")
+	why := flags.String("why", "", "")
 	archived := flags.Bool("archived", false, "")
 	modeID := flags.String("mode", "both", "")
 	var projects []string
@@ -190,11 +192,13 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 	pos = pos[2:]
 	switch {
 	case command == "project add" && len(pos) == 1:
-		p, err := s.AddProject(pos[0], *name, in, out)
+		added, err := s.AddProjects(pos[0], *name, in, out)
+		for _, p := range added {
+			fmt.Fprintf(out, "%s\t%s\n", p.ID, p.Path)
+		}
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "%s\t%s\n", p.ID, p.Path)
 	case command == "project list" && len(pos) == 0:
 		all, err := s.Projects()
 		if err != nil {
@@ -213,6 +217,13 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		return s.RemoveProject(pos[0])
+	case command == "project suggest" && len(pos) == 1:
+		n, err := s.SuggestProject(*workspace, pos[0], *why, *from)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Waiting for approval:", n.ID)
+		return nil
 	case command == "project fetch":
 		return s.Fetch(pos, in, out)
 
@@ -416,8 +427,15 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		if err != nil {
 			return err
 		}
+		if n.Kind == "project" {
+			p, err := s.AcceptProject(n.ID, *name, in, out)
+			if err == nil {
+				fmt.Fprintf(out, "%s added to %s\n", p.Name, n.Workspace)
+			}
+			return err
+		}
 		if n.Kind != "learning" {
-			return errors.New("only learnings can be approved; discard this one after handling it")
+			return errors.New("only learnings and projects can be approved; discard this one after handling it")
 		}
 		c, err := s.Scope(cmp.Or(*scope, n.Scope))
 		if err != nil {

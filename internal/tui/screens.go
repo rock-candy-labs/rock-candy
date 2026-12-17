@@ -72,7 +72,7 @@ func Home(s *store.Store) (Screen, error) {
 		{"c", "new task", pickWorkspace(workspaces, func(id string) Effect { return newTask(s, id) })},
 		{"p", "register project", Ask(Form{
 			Title:  "Register project",
-			Fields: []string{"Folder or git address", "Name (optional)"},
+			Fields: []string{"Folder, folder of repositories, or git address", "Name (optional, for one)"},
 			Complete: func(field int, v string) []string {
 				if field == 0 {
 					return completeFolder(field, v)
@@ -81,7 +81,10 @@ func Home(s *store.Store) (Screen, error) {
 			},
 			Terminal: func(v []string) bool { return store.IsRemote(v[0]) },
 			Submit: func(v []string, in io.Reader, out io.Writer) error {
-				_, err := s.AddProject(v[0], v[1], in, out)
+				added, err := s.AddProjects(v[0], v[1], in, out)
+				if err == nil && len(added) > 1 {
+					fmt.Fprintf(out, "Registered %d projects.\n", len(added))
+				}
 				return err
 			},
 		})},
@@ -223,11 +226,11 @@ func PickProject(workspaceID string) View {
 		var items []Item
 		for _, p := range all {
 			if !slices.Contains(w.Projects, p.ID) {
-				items = append(items, Item{Label: p.Name, Detail: place(p), Enter: Save(func() error { return s.Attach(w.ID, p.ID) })})
+				items = append(items, Item{Label: p.Name, Detail: place(p), Enter: Do(func() error { return s.Attach(w.ID, p.ID) })})
 			}
 		}
 		screen.Subtitle = w.Name
-		screen.Sections = []Section{{Title: "Available", Empty: "None. Register projects on the home screen.", Items: items}}
+		screen.Sections = []Section{{Title: "Press enter on each one to add, then esc", Empty: "All registered projects are in this workspace.", Items: items}}
 		return screen, nil
 	}
 }

@@ -90,6 +90,15 @@ func Ask(f Form) Effect {
 	}
 }
 
+// Do runs a change and stays on the screen, which is read again.
+func Do(change func() error) Effect {
+	return func(m *Model) tea.Cmd {
+		m.err = change()
+		m.refresh()
+		return nil
+	}
+}
+
 // Back leaves the current screen.
 func Back(m *Model) tea.Cmd {
 	m.back()

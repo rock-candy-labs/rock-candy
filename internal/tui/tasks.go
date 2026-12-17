@@ -193,11 +193,10 @@ func PickTaskProject(workspace, id string) View {
 				Title:    "Create a worktree of " + pid + " on branch " + t.Branch() + "?",
 				Terminal: always,
 				Submit:   func(_ []string, in io.Reader, out io.Writer) error { return s.AddTaskProject(t, pid, in, out) },
-				Done:     Back,
 			})})
 		}
 		screen.Subtitle = t.Title
-		screen.Sections = []Section{{Title: "Available", Empty: "None. Add projects to the workspace.", Items: items}}
+		screen.Sections = []Section{{Title: "Press enter on each one to add, then esc", Empty: "All the workspace's projects are in this task.", Items: items}}
 		return screen, nil
 	}
 }
