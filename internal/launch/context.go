@@ -71,7 +71,7 @@ func Context(s *store.Store, workspace string, task *store.Task) (string, error)
 		}
 		fmt.Fprintf(&b, "- %s: %s", p.Name, place)
 		if index := s.Index(store.ProjectScope(id)); index != "" {
-			fmt.Fprintf(&b, "; index: %s", index)
+			fmt.Fprintf(&b, "; index (%s): %s", s.KnowledgeStatus(store.ProjectScope(id)), index)
 		}
 		using, err := s.WorkspacesUsing(id)
 		if err != nil {
@@ -124,6 +124,7 @@ func Context(s *store.Store, workspace string, task *store.Task) (string, error)
 	fmt.Fprintf(&b, `
 ## Working here
 - Start from the indexes and open only the files they point to for the subject at hand.
+- A base marked current matches the main branch. Answer from it without checking the code again. Read code to change it, or when the base is outdated or does not have the answer.
 - Save documents about the workspace in %s. Documents about one project go in its repository.
 - When I teach or correct something that will matter in other tasks, suggest it in one short sentence:
   %s learn "<sentence>" --scope workspace:%s --from %s
@@ -146,7 +147,7 @@ func globalContext(s *store.Store) (string, error) {
 	for _, w := range workspaces {
 		fmt.Fprintf(&b, "- %s: %s Projects: %s", w.Name, w.Description, strings.Join(w.Projects, ", "))
 		if index := s.Index(store.WorkspaceScope(w.ID)); index != "" {
-			fmt.Fprintf(&b, "; index: %s", index)
+			fmt.Fprintf(&b, "; index (%s): %s", s.KnowledgeStatus(store.WorkspaceScope(w.ID)), index)
 		}
 		b.WriteString("\n")
 	}
@@ -158,7 +159,7 @@ func globalContext(s *store.Store) (string, error) {
 		}
 		fmt.Fprintf(&b, "- %s: %s", p.ID, place)
 		if index := s.Index(store.ProjectScope(p.ID)); index != "" {
-			fmt.Fprintf(&b, "; index: %s", index)
+			fmt.Fprintf(&b, "; index (%s): %s", s.KnowledgeStatus(store.ProjectScope(p.ID)), index)
 		}
 		b.WriteString("\n")
 	}
@@ -171,6 +172,7 @@ func globalContext(s *store.Store) (string, error) {
 	fmt.Fprintf(&b, `
 ## Working here
 - Start from the indexes and open only the files they point to for the subject at hand.
+- A base marked current matches the main branch. Answer from it without checking the code again. Read code to change it, or when the base is outdated or does not have the answer.
 - When planning a product, say which existing projects could be part of it and why.
 - When I teach or correct something that will matter later, suggest it in one short sentence:
   %s learn "<sentence>" --scope global
