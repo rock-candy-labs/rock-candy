@@ -197,3 +197,31 @@ func TestWorkspaceBaseCanUseRepositoryDocs(t *testing.T) {
 		t.Errorf("prompt:\n%s", cmd.Args[1])
 	}
 }
+
+func TestResumeUsesTheLastAgent(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.AddTask("one", "Limit loans", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := LastAgent(s, task); ok {
+		t.Fatal("nothing ran yet")
+	}
+	for _, a := range []Agent{{"claude", "Claude Code"}, {"codex", "Codex"}} {
+		if _, err := Task(s, task, a, Mode{}); err != nil {
+			t.Fatal(err)
+		}
+		cmd, err := Resume(s, task, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := strings.Join(cmd.Args, " ")
+		want := map[string]string{"claude": "claude --continue --add-dir", "codex": "codex resume --last --add-dir"}[a.ID]
+		if !strings.HasPrefix(args, want) || cmd.Dir != s.TaskDir(task) {
+			t.Errorf("%s: %s in %s", a.ID, args, cmd.Dir)
+		}
+	}
+}

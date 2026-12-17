@@ -48,6 +48,8 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   task edit <workspace> <task> [--title T] [--description D] [--source S]
   task start <workspace> <task> [--mode plan|both|execute]   default: both
   task open <workspace> <task>                           the agent waits for you
+  task resume <workspace> <task>                         continues the last conversation
+  task recent [<workspace>]                              open tasks, most recently active first
   task impact <workspace> <task> [<project> <workspace>] lists, or analyzes one
   task archive <workspace> <task>
   task reopen <workspace> <task>
@@ -307,6 +309,25 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		for _, t := range tasks {
 			fmt.Fprintf(out, "%s\t%s\t%s\n", t.ID, t.Title, strings.Join(t.Projects, ", "))
 		}
+	case command == "task recent" && len(pos) <= 1:
+		tasks, err := s.RecentTasks(strings.Join(pos, ""))
+		if err != nil {
+			return err
+		}
+		for _, t := range tasks {
+			fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\n", t.Workspace, t.ID, t.Status.State, store.Ago(t.Status.Activity), t.Title)
+		}
+	case command == "task resume" && len(pos) == 2:
+		t, err := s.Task(pos[0], pos[1])
+		if err != nil {
+			return err
+		}
+		a, ok := launch.LastAgent(s, t)
+		if !ok {
+			return errors.New("no conversation to resume; start the task first")
+		}
+		cmd, err := launch.Resume(s, t, a)
+		return attached(cmd, err, in, out)
 	case command == "task edit" && len(pos) == 2:
 		t, err := s.Task(pos[0], pos[1])
 		if err != nil {

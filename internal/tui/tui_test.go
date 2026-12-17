@@ -147,7 +147,7 @@ func TestRenameArchiveReopenAndDelete(t *testing.T) {
 	if _, err := s.ArchiveTask(task); err != nil {
 		t.Fatal(err)
 	}
-	press(m, "esc", "d", "enter")
+	press(m, "esc", "up", "d", "enter") // the task left the list: the workspace is first
 	see(t, m, "None yet. Press n")
 }
 
@@ -350,4 +350,30 @@ func TestSearchFiltersAnyList(t *testing.T) {
 	see(t, m, "auth")
 	press(m, "esc") // without a filter, esc goes back
 	see(t, m, "ONE")
+}
+
+func TestHomeListsRecentTasksAndKeepsRegistriesApart(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	repo := filepath.Join(t.TempDir(), "auth")
+	if err := exec.Command("git", "init", "-q", repo).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddProjects(repo, "", strings.NewReader(""), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddTask("one", "Limit loans", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Home)
+	see(t, m, "one · new · just now")
+	see(t, m, "Projects      1 project")
+	if strings.Contains(m.View(), repo) {
+		t.Error("the home screen lists the projects")
+	}
+	press(m, "down", "down", "enter")
+	see(t, m, "PROJECTS")
+	see(t, m, "auth  in no workspace")
 }

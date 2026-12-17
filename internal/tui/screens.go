@@ -21,7 +21,7 @@ func Home(s *store.Store) (Screen, error) {
 	if err != nil {
 		return screen, err
 	}
-	tools, err := toolItems(s, "")
+	tools, err := s.Tools("")
 	if err != nil {
 		return screen, err
 	}
@@ -29,34 +29,28 @@ func Home(s *store.Store) (Screen, error) {
 	if err != nil {
 		return screen, err
 	}
-	var tasks, wItems, pItems []Item
+	tasks, err := taskItems(s, "")
+	if err != nil {
+		return screen, err
+	}
+	var wItems []Item
 	for _, w := range workspaces {
-		open, err := taskItems(s, w.ID)
-		if err != nil {
-			return screen, err
-		}
-		for _, item := range open {
-			item.Detail = w.Name
-			tasks = append(tasks, item)
-		}
 		wItems = append(wItems, Item{Label: w.Name, Detail: count(len(w.Projects), "project"), Enter: Open(Workspace(w.ID)),
 			Remove: confirm("Delete "+w.Name+" with its tasks, documents, tools and knowledge? Repositories stay.", func() error { return s.RemoveWorkspace(w.ID) })})
-	}
-	for _, p := range projects {
-		pItems = append(pItems, Item{Label: p.Name, Detail: place(p), Enter: Open(Project(p.ID)),
-			Remove: confirm("Unregister "+p.Name+" and delete its knowledge? The repository folder stays.", func() error { return s.RemoveProject(p.ID) })})
 	}
 	// These two appear only when there is something in them.
 	if len(inbox) > 0 {
 		screen.Sections = append(screen.Sections, Section{Title: "Needs you", Items: inbox})
 	}
 	if len(tasks) > 0 {
-		screen.Sections = append(screen.Sections, Section{Title: "Open tasks", Items: tasks})
+		screen.Sections = append(screen.Sections, Section{Title: "Open tasks, most recent first", Items: tasks})
 	}
 	screen.Sections = append(screen.Sections,
 		Section{Title: "Workspaces", Empty: "None yet. Press n to create one.", Items: wItems},
-		Section{Title: "Projects", Empty: "None yet. Press p to register one.", Items: pItems},
-		Section{Title: "Global tools", Empty: "None yet. Press t to add one.", Items: tools},
+		Section{Title: "Registered", Items: []Item{
+			{Label: "Projects", Detail: count(len(projects), "project"), Enter: Open(Projects)},
+			{Label: "Global tools", Detail: count(len(tools), "tool"), Enter: Open(GlobalTools)},
+		}},
 	)
 	screen.Actions = []Action{
 		{"a", "agent", agentEffect(workspaceAgent(s, ""))},
@@ -70,45 +64,87 @@ func Home(s *store.Store) (Screen, error) {
 			},
 		})},
 		{"c", "new task", pickWorkspace(workspaces, func(id string) Effect { return newTask(s, id) })},
-		{"p", "register project", Ask(Form{
-			Title:  "Register project",
-			Fields: []string{"Folder, folder of repositories, or git address", "Name (optional, for one)"},
-			Complete: func(field int, v string) []string {
-				if field == 0 {
-					return completeFolder(field, v)
-				}
-				return nil
-			},
-			Terminal: func(v []string) bool { return store.IsRemote(v[0]) },
-			Submit: func(v []string, in io.Reader, out io.Writer) error {
-				added, err := s.AddProjects(v[0], v[1], in, out)
-				if err == nil && len(added) > 1 {
-					fmt.Fprintf(out, "Registered %d projects.\n", len(added))
-				}
-				return err
-			},
-		})},
+		{"p", "register project", registerProject(s)},
 		{"t", "add tool", Open(NewTool(""))},
 		{"e", "edit instructions", editInstructions(s, "")},
 		{"o", "docs folders", docsForm(s, "")},
-		{"i", "import workspace", Ask(Form{
-			Title:    "Import a shared workspace",
-			Fields:   []string{".zip file", "New name (optional)"},
-			Complete: completeFiles(0),
-			Terminal: always,
-			Submit: func(v []string, in io.Reader, out io.Writer) error {
-				w, err := s.Import(v[0], v[1])
-				if err != nil {
-					return err
-				}
-				fmt.Fprintln(out, w.Name+" imported. Review its instructions, scripts and prompts before using them.")
-				pause(in, out, s.CloneMissing(w.Projects, in, out))
-				return nil
-			},
-		})},
+		{"i", "import workspace", importWorkspace(s)},
 		{"s", "sync", syncEffect(s)},
 	}
 	return screen, nil
+}
+
+// Projects lists every registered project.
+func Projects(s *store.Store) (Screen, error) {
+	screen := Screen{Title: "PROJECTS", Subtitle: "global"}
+	projects, err := s.Projects()
+	if err != nil {
+		return screen, err
+	}
+	workspaces, err := s.Workspaces()
+	used := map[string][]string{}
+	for _, w := range workspaces {
+		for _, id := range w.Projects {
+			used[id] = append(used[id], w.Name)
+		}
+	}
+	var items []Item
+	for _, p := range projects {
+		used := cmp.Or(strings.Join(used[p.ID], ", "), "in no workspace")
+		items = append(items, Item{Label: p.Name, Detail: used, Enter: Open(Project(p.ID)),
+			Remove: confirm("Unregister "+p.Name+" and delete its knowledge? The repository folder stays.", func() error { return s.RemoveProject(p.ID) })})
+	}
+	screen.Sections = []Section{{Title: "Registered", Empty: "None yet. Press p to register one.", Items: items}}
+	screen.Actions = []Action{{"p", "register project", registerProject(s)}}
+	return screen, err
+}
+
+// GlobalTools lists the tools available in every workspace.
+func GlobalTools(s *store.Store) (Screen, error) {
+	screen := Screen{Title: "GLOBAL TOOLS", Subtitle: "available in every workspace"}
+	tools, err := toolItems(s, "")
+	screen.Sections = []Section{{Title: "Tools", Empty: "None yet. Press t to add one.", Items: tools}}
+	screen.Actions = []Action{{"t", "add tool", Open(NewTool(""))}}
+	return screen, err
+}
+
+func registerProject(s *store.Store) Effect {
+	return Ask(Form{
+		Title:  "Register project",
+		Fields: []string{"Folder, folder of repositories, or git address", "Name (optional, for one)"},
+		Complete: func(field int, v string) []string {
+			if field == 0 {
+				return completeFolder(field, v)
+			}
+			return nil
+		},
+		Terminal: func(v []string) bool { return store.IsRemote(v[0]) },
+		Submit: func(v []string, in io.Reader, out io.Writer) error {
+			added, err := s.AddProjects(v[0], v[1], in, out)
+			if err == nil && len(added) > 1 {
+				fmt.Fprintf(out, "Registered %d projects.\n", len(added))
+			}
+			return err
+		},
+	})
+}
+
+func importWorkspace(s *store.Store) Effect {
+	return Ask(Form{
+		Title:    "Import a shared workspace",
+		Fields:   []string{".zip file", "New name (optional)"},
+		Complete: completeFiles(0),
+		Terminal: always,
+		Submit: func(v []string, in io.Reader, out io.Writer) error {
+			w, err := s.Import(v[0], v[1])
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(out, w.Name+" imported. Review its instructions, scripts and prompts before using them.")
+			pause(in, out, s.CloneMissing(w.Projects, in, out))
+			return nil
+		},
+	})
 }
 
 func Workspace(id string) View {

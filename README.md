@@ -32,8 +32,11 @@ A task needs only a title. Describe it in your own words, point to a card or doc
 - **Plan and execute:** writes the plan and works on it.
 - **Execute:** goes straight to work, following `plan.md` if it exists.
 - **Just open:** has the same context and waits for you.
+- **Resume the last conversation:** appears once the task was opened, and continues where you left off with the same agent, with the context brought up to date.
 
 Press `v` on any of them, or on the home and workspace screens, to see the command, the request and the full context before running. Your instructions still apply to all of them. Leaving the agent returns to Rock Candy, and you can open the task again at any time.
+
+The home screen lists the open tasks of every workspace, the most recently active first, with their state read from git: new, planned, in progress (uncommitted changes), commits not pushed, or pushed. `rock-candy task recent` prints the same list. Projects and global tools have their own screens, so the home screen stays short.
 
 Each project of a task gets a git worktree on the branch `task/<name>`, created from the remote's main branch, so tasks never share a working folder. Ignored files such as `.env` do not come along; set a setup command in the project to copy them:
 

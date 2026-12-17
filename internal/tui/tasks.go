@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -15,13 +14,19 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+// taskItems lists open tasks, most recently active first, with their state.
+// An empty workspace lists those of every workspace.
 func taskItems(s *store.Store, workspace string) ([]Item, error) {
-	tasks, err := s.Tasks(workspace)
+	tasks, err := s.RecentTasks(workspace)
 	var items []Item
 	for _, t := range tasks {
+		detail := t.Status.State + " · " + store.Ago(t.Status.Activity)
+		if workspace == "" {
+			detail = t.Workspace + " · " + detail
+		}
 		items = append(items, Item{
-			Label: t.Title, Detail: cmp.Or(strings.Join(t.Projects, ", "), "no projects yet"),
-			Enter: Open(Task(workspace, t.ID)), Remove: removeTask(s, t),
+			Label: t.Title, Detail: detail,
+			Enter: Open(Task(t.Workspace, t.ID)), Remove: removeTask(s, t.Task),
 		})
 	}
 	return items, err
@@ -71,7 +76,12 @@ func Task(workspace, id string) View {
 		if err != nil {
 			return Screen{Title: id}, err
 		}
-		screen := Screen{Title: strings.ToUpper(t.Title), Subtitle: t.Source}
+		status := s.Status(t)
+		screen := Screen{Title: strings.ToUpper(t.Title), Subtitle: strings.TrimPrefix(t.Source+" · ", " · ") + status.State}
+		states := map[string]string{}
+		for _, p := range status.Projects {
+			states[p.ID] = p.State
+		}
 		impacts, err := s.Impacts(t)
 		if err != nil {
 			return screen, err
@@ -81,11 +91,9 @@ func Task(workspace, id string) View {
 		}
 		var projects, affected []Item
 		for _, pid := range t.Projects {
-			state := "no changes"
-			if _, err := os.Stat(s.Worktree(t, pid)); err != nil {
+			state := states[pid]
+			if state == "no worktree" {
 				state = "worktree is created when the agent opens"
-			} else if s.Changed(t, pid) {
-				state = "changed"
 			}
 			projects = append(projects, Item{Label: pid, Detail: state, Enter: Open(Project(pid))})
 		}
@@ -115,6 +123,13 @@ func Task(workspace, id string) View {
 		var run []Item
 		for _, mode := range launch.Modes {
 			run = append(run, item(mode.Name, mode.Detail, mode))
+		}
+		if a, ok := launch.LastAgent(s, t); ok {
+			resume := Terminal(func(in io.Reader, out io.Writer) error {
+				cmd, err := launch.Resume(s, t, a)
+				return runAgent(cmd, err, in, out)
+			})
+			run = append([]Item{{Label: "Resume the last conversation", Detail: "with " + a.Name, Enter: resume}}, run...)
 		}
 		run = append(run, item("Just open", "the agent has the context and waits for you", launch.Mode{}))
 		plan := filepath.Join(s.TaskDir(t), "plan.md")

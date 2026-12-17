@@ -161,7 +161,48 @@ func Task(s *store.Store, t store.Task, a Agent, mode Mode) (*exec.Cmd, error) {
 	if err := writeContext(s.TaskDir(t), content); err != nil {
 		return nil, err
 	}
+	if err := os.WriteFile(filepath.Join(s.TaskDir(t), lastAgent), []byte(a.ID+"\n"), 0o600); err != nil {
+		return nil, err
+	}
 	return session(s, a, t.Workspace, s.TaskDir(t), taskPrompt(mode))
+}
+
+// lastAgent, in the task's folder, names the agent opened last.
+const lastAgent = ".agent"
+
+// LastAgent is the agent the task was opened with last, if it is installed.
+func LastAgent(s *store.Store, t store.Task) (Agent, bool) {
+	id, err := os.ReadFile(filepath.Join(s.TaskDir(t), lastAgent))
+	if err != nil {
+		return Agent{}, false
+	}
+	if name := strings.TrimSpace(string(id)); name != "" {
+		a, err := FindAgent(name)
+		return a, err == nil
+	}
+	return Agent{}, false
+}
+
+// Resume continues the last conversation of the task's folder, with its
+// context brought up to date. The agent keeps the conversation, not us.
+func Resume(s *store.Store, t store.Task, a Agent) (*exec.Cmd, error) {
+	content, err := Context(s, t.Workspace, &t)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeContext(s.TaskDir(t), content); err != nil {
+		return nil, err
+	}
+	cmd, err := session(s, a, t.Workspace, s.TaskDir(t), "")
+	if err != nil {
+		return nil, err
+	}
+	resume := []string{"--continue"} // claude: the latest conversation in this folder
+	if a.ID == "codex" {
+		resume = []string{"resume", "--last"}
+	}
+	cmd.Args = slices.Concat(cmd.Args[:1], resume, cmd.Args[1:])
+	return cmd, nil
 }
 
 // BuildKnowledge opens an agent that writes or updates a base. Call done when
