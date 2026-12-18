@@ -40,6 +40,7 @@ const usage = `Usage: rock-candy opens the interface. Commands:
 
   agent [--workspace W]                                  opens an agent with context
   trust [on|off]                                         lets agents open Rock Candy folders without asking
+  theme [name | <color> <value> [light|dark]]            the interface's colors on this machine
   instructions [--workspace W]                           edits the instructions
   docs [--workspace W]                                   shows the documentation paths
   docs set [--workspace W] <path>...                     replaces them; none clears
@@ -159,6 +160,8 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		return s.Sync(in, out)
 	case pos[0] == "agent" && len(pos) == 1:
 		return openAgent(func(a launch.Agent) (*exec.Cmd, error) { return launch.Workspace(s, *workspace, a) })
+	case pos[0] == "theme" && len(pos) <= 4:
+		return theme(s, pos[1:], out)
 	case pos[0] == "trust" && len(pos) <= 2:
 		switch {
 		case len(pos) == 1:
@@ -567,4 +570,60 @@ func impact(s *store.Store, pos []string, agentID string, out io.Writer) error {
 		}
 	}
 	return fmt.Errorf("the task has no change in %s that could affect %s", pos[2], pos[3])
+}
+
+// theme lists the themes, chooses one, or changes one color of it.
+func theme(s *store.Store, args []string, out io.Writer) error {
+	current, colors, err := s.Theme()
+	if err != nil {
+		return err
+	}
+	if err := tui.UseTheme(s); err != nil {
+		return err
+	}
+	switch {
+	case len(args) == 0:
+		fmt.Fprintln(out, "Themes:")
+		for _, name := range tui.ThemeNames() {
+			mark := "  "
+			if name == cmp.Or(current, "candy") {
+				mark = "* "
+			}
+			fmt.Fprintf(out, "%s%-8s %s\n", mark, name, tui.Sample(name))
+		}
+		fmt.Fprintln(out, "\nColors you can change:")
+		for _, name := range tui.ColorNames {
+			changed := ""
+			if c, ok := colors[name]; ok {
+				changed = fmt.Sprintf("  (changed: light %s, dark %s)", cmp.Or(c.Light, "-"), cmp.Or(c.Dark, "-"))
+			}
+			fmt.Fprintf(out, "  %-10s %s%s\n", name, tui.ColorUse(name), changed)
+		}
+		fmt.Fprintln(out, "\nrock-candy theme <name> chooses one; rock-candy theme accent \"#7aa2f7\" [light|dark] changes a color.")
+		return nil
+	case len(args) == 1:
+		if _, ok := tui.Themes[args[0]]; !ok {
+			return fmt.Errorf("no theme %q; choose one of %s", args[0], strings.Join(tui.ThemeNames(), ", "))
+		}
+		return s.SetTheme(args[0])
+	}
+	name, value := args[0], args[1]
+	if !slices.Contains(tui.ColorNames, name) {
+		return fmt.Errorf("no color %q; change one of %s", name, strings.Join(tui.ColorNames, ", "))
+	}
+	if err := tui.CheckColor(value); err != nil {
+		return err
+	}
+	c := store.Color{Light: value, Dark: value}
+	if len(args) == 3 {
+		switch args[2] {
+		case "light":
+			c.Dark = ""
+		case "dark":
+			c.Light = ""
+		default:
+			return errors.New("the last word is light or dark, for one kind of terminal")
+		}
+	}
+	return s.SetColor(name, c)
 }

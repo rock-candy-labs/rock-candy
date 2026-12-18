@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -627,4 +628,37 @@ func TestReadTheKnowledgeAndDocsInside(t *testing.T) {
 
 	m = New(s, Read(filepath.Join(base, "diagram.png")))
 	see(t, m, "not text")
+}
+
+func TestTextStopsScrollingAtTheEnd(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	path := filepath.Join(t.TempDir(), "long.md")
+	var lines []string
+	for i := 1; i <= 50; i++ {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o600)
+	m := New(s, Read(path))
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
+	m.View()
+	for range 100 {
+		press(m, "down")
+	}
+	v := m.View()
+	if !strings.Contains(v, "line 50") || !strings.Contains(v, "of 50") || !strings.Contains(v, "–50 of 50") {
+		t.Fatalf("not at the end:\n%s", v)
+	}
+	before := v
+	press(m, "down")
+	if m.View() != before {
+		t.Errorf("moved past the end")
+	}
+	press(m, "up")
+	if strings.Contains(m.View(), "–50 of 50") {
+		t.Errorf("up did not move back at once:\n%s", m.View())
+	}
+	press(m, "/", "line 49", "enter") // near the end, the match shows
+	see(t, m, "line 49")
+	press(m, "esc", "/", "line 2", "enter", "n", "n") // line 2, then 20..29, then wraps
+	see(t, m, "next of 11")
 }

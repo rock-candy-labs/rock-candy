@@ -23,6 +23,9 @@ type local struct {
 	Trusted map[string][]string `yaml:"trusted,omitempty"`
 	// Conversations are the named agent conversations, by workspace.
 	Conversations map[string][]Conversation `yaml:"conversations,omitempty"`
+	// Theme and Colors are the interface's colors on this machine.
+	Theme  string           `yaml:"theme,omitempty"`
+	Colors map[string]Color `yaml:"colors,omitempty"`
 }
 
 // The agent files are generated with this machine's paths on each launch.

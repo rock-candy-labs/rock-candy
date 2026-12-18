@@ -22,13 +22,24 @@ var (
 	orange    = lipgloss.AdaptiveColor{Light: "166", Dark: "209"}
 	red       = lipgloss.AdaptiveColor{Light: "160", Dark: "203"}
 
-	brandStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(accent).Padding(0, 1)
-	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(accent)
-	headStyle  = lipgloss.NewStyle().Bold(true)
-	dimStyle   = lipgloss.NewStyle().Foreground(soft)
-	keyStyle   = lipgloss.NewStyle().Bold(true).Foreground(accent)
-	errStyle   = lipgloss.NewStyle().Foreground(red)
+	brandStyle, titleStyle, headStyle, dimStyle, keyStyle, errStyle lipgloss.Style
 )
+
+func init() { styles() }
+
+// styles makes the styles from the colors, again when a theme changes them.
+func styles() {
+	brandStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Light: "15", Dark: "0"}).Background(accent).Padding(0, 1)
+	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	headStyle = lipgloss.NewStyle().Bold(true)
+	dimStyle = lipgloss.NewStyle().Foreground(soft)
+	keyStyle = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	errStyle = lipgloss.NewStyle().Foreground(red)
+	mdTitle = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	mdHead = lipgloss.NewStyle().Bold(true)
+	mdCode = lipgloss.NewStyle().Foreground(yellow)
+	mdQuote = lipgloss.NewStyle().Foreground(soft).Italic(true)
+}
 
 // state gives a detail its color and symbol, so the eye finds what needs work.
 func state(text string) (lipgloss.TerminalColor, string) {
@@ -66,6 +77,16 @@ func (m *Model) View() string {
 	if m.height > 0 {
 		room = max(m.height-len(header)-len(footer), 1)
 	}
+	if text := m.screen.Text != "" && m.form == nil && !m.keys; text && room != m.textRoom {
+		// The footer tells which lines show, which it learns only now.
+		m.textRoom = room
+		footer = m.footer(width)
+		if m.height > 0 {
+			room = max(m.height-len(header)-len(footer), 1)
+		}
+		top := &m.stack[len(m.stack)-1]
+		top.cursor = min(top.cursor, m.lastTop())
+	}
 	var body []string
 	switch {
 	case m.form != nil:
@@ -74,6 +95,7 @@ func (m *Model) View() string {
 		body = m.keysView(width)
 	case m.screen.Text != "":
 		body = m.textLines()
+		m.textRoom = room
 		if filter := m.stack[len(m.stack)-1].filter; filter != "" {
 			body = highlight(body, filter)
 		}
@@ -162,7 +184,12 @@ func (m *Model) shortcuts() [][2]string {
 		if m.screen.Run != nil {
 			keys = append(keys, [2]string{"enter", "run"})
 		}
-		keys = append(keys, [2]string{"↑↓ space", fmt.Sprintf("scroll (%d/%d)", top.cursor+1, len(m.textLines()))})
+		total := len(m.textLines())
+		last := total
+		if m.textRoom > 0 {
+			last = min(top.cursor+m.textRoom, total)
+		}
+		keys = append(keys, [2]string{"↑↓ space", fmt.Sprintf("scroll · lines %d–%d of %d", top.cursor+1, last, total)})
 		if top.filter != "" {
 			keys = append(keys, [2]string{"n", fmt.Sprintf("next of %d", m.matches())})
 		} else {

@@ -8,10 +8,8 @@ import (
 )
 
 var (
-	mdTitle  = lipgloss.NewStyle().Bold(true).Foreground(accent)
-	mdHead   = lipgloss.NewStyle().Bold(true)
-	mdCode   = lipgloss.NewStyle().Foreground(yellow)
-	mdQuote  = lipgloss.NewStyle().Foreground(soft).Italic(true)
+	mdTitle, mdHead, mdCode, mdQuote lipgloss.Style // made in styles
+
 	mdBold   = regexp.MustCompile(`\*\*([^*]+)\*\*|__([^_]+)__`)
 	mdInline = regexp.MustCompile("`([^`]+)`")
 	mdLink   = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)

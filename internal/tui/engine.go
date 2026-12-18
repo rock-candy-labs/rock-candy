@@ -160,6 +160,7 @@ type frame struct {
 	view   View
 	title  string // shown in the path at the top
 	cursor int
+	match  int    // in a text, the line found by the search
 	filter string // shows only the items that contain it
 }
 
@@ -174,6 +175,7 @@ type Model struct {
 	form          *Form
 	inputs        []textinput.Model
 	areas         map[int]*textarea.Model // the long fields, by index
+	textRoom      int                     // the lines a text had on screen when last drawn
 	focused       int
 	err           error
 	width, height int
@@ -187,6 +189,9 @@ func New(s *store.Store, first View) *Model {
 
 func Run(s *store.Store) error {
 	defer agents.CloseAll()
+	if err := UseTheme(s); err != nil {
+		return err
+	}
 	_, err := tea.NewProgram(New(s, Home), tea.WithAltScreen(), tea.WithInput(keyInput{os.Stdin})).Run()
 	return err
 }
@@ -303,10 +308,15 @@ func (m *Model) findNext(from int) {
 	for i := range lines {
 		at := (from + i) % len(lines)
 		if top.filter != "" && strings.Contains(strings.ToLower(ansi.Strip(lines[at])), strings.ToLower(top.filter)) {
-			top.cursor = at
+			top.match, top.cursor = at, min(at, m.lastTop())
 			return
 		}
 	}
+}
+
+// lastTop is the furthest a text scrolls: its last line at the bottom.
+func (m *Model) lastTop() int {
+	return max(len(m.textLines())-max(m.textRoom, 1), 0)
 }
 
 // matches counts the lines of a text that have what was searched.
@@ -333,7 +343,7 @@ func (m *Model) screenKey(key string) tea.Cmd {
 	switch key {
 	case "n":
 		if m.screen.Text != "" && top.filter != "" {
-			m.findNext(top.cursor + 1)
+			m.findNext(top.match + 1)
 			return nil
 		}
 	case "/":
@@ -363,12 +373,12 @@ func (m *Model) screenKey(key string) tea.Cmd {
 	case "down", "j":
 		last := len(items) - 1
 		if m.screen.Text != "" {
-			last = len(m.textLines()) - 1
+			last = m.lastTop()
 		}
 		top.cursor = max(min(top.cursor+1, last), 0)
 	case "pgdown", " ":
 		if m.screen.Text != "" {
-			top.cursor = max(min(top.cursor+m.height/2, len(m.textLines())-1), 0)
+			top.cursor = min(top.cursor+m.height/2, m.lastTop())
 		} else if key == " " && len(items) > 0 {
 			effect = items[top.cursor].Toggle
 		}
@@ -574,7 +584,7 @@ func (m *Model) refresh() {
 	top.title = screen.Title
 	limit := len(m.items())
 	if screen.Text != "" {
-		limit = len(m.textLines())
+		limit = m.lastTop() + 1
 	}
 	top.cursor = max(min(top.cursor, limit-1), 0)
 }
