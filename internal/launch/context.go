@@ -21,8 +21,11 @@ func self() string {
 
 // writeContext saves what both agents read on start. Claude Code imports the
 // file that Codex reads, so the content exists once.
-func writeContext(dir, content string) error {
+func writeContext(s *store.Store, workspace, dir, content string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := writeSkills(s, workspace, dir); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte(content), 0o600); err != nil {

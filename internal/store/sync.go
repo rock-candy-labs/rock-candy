@@ -32,6 +32,10 @@ const ignored = `/local.yaml
 /global/CLAUDE.md
 /*/*/AGENTS.md
 /*/*/CLAUDE.md
+/global/.claude/
+/global/.agents/
+/*/*/.claude/
+/*/*/.agents/
 *.tmp
 `
 

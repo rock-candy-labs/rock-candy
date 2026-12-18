@@ -73,7 +73,7 @@ func withContext(s *store.Store, a Agent, workspace, prompt string, extra ...str
 		return nil, err
 	}
 	dir := s.ScopeDir(workspace)
-	if err := writeContext(dir, content); err != nil {
+	if err := writeContext(s, workspace, dir, content); err != nil {
 		return nil, err
 	}
 	return session(s, a, workspace, dir, prompt, extra...)
@@ -161,7 +161,7 @@ func Task(s *store.Store, t store.Task, a Agent, mode Mode) (*exec.Cmd, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeContext(s.TaskDir(t), content); err != nil {
+	if err := writeContext(s, t.Workspace, s.TaskDir(t), content); err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(s.TaskDir(t), lastAgent), []byte(a.ID+"\n"), 0o600); err != nil {
@@ -193,7 +193,7 @@ func Resume(s *store.Store, t store.Task, a Agent) (*exec.Cmd, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeContext(s.TaskDir(t), content); err != nil {
+	if err := writeContext(s, t.Workspace, s.TaskDir(t), content); err != nil {
 		return nil, err
 	}
 	cmd, err := session(s, a, t.Workspace, s.TaskDir(t), "")

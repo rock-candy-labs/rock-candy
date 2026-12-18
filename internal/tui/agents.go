@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
 	"github.com/GuilhermeCaruso/rock-candy/internal/session"
 	"github.com/GuilhermeCaruso/rock-candy/internal/store"
 	tea "github.com/charmbracelet/bubbletea"
@@ -144,4 +145,39 @@ func (m *Model) quit() tea.Cmd {
 		Submit: func([]string, io.Reader, io.Writer) error { agents.CloseAll(); return nil },
 		Done:   func(*Model) tea.Cmd { return tea.Quit },
 	})(m)
+}
+
+// skillItems lists the agents' own skills. Enter opens an agent with the
+// screen's context running it, asking first for what to pass when it takes
+// arguments.
+func skillItems(s *store.Store, workspace string) []Item {
+	var items []Item
+	for _, k := range launch.AgentSkills() {
+		key := "skill:" + workspace + "/" + k.Agent.ID + "/" + k.Name
+		title := "/" + k.Name
+		if k.Agent.ID == "codex" {
+			title = "$" + k.Name
+		}
+		run := func(args string) Effect {
+			return openSession(key, title, func(io.Reader, io.Writer) (*exec.Cmd, error) {
+				return launch.RunSkill(s, workspace, k, args)
+			})
+		}
+		enter := run("")
+		if k.Hint != "" {
+			args := ""
+			enter = Ask(Form{
+				Title:  title + " " + k.Hint,
+				Fields: []string{"Arguments (optional)"},
+				Submit: func(v []string, _ io.Reader, _ io.Writer) error { args = v[0]; return nil },
+				Done:   func(m *Model) tea.Cmd { return run(args)(m) },
+			})
+		}
+		detail := k.Agent.Name
+		if k.Description != "" {
+			detail += " · " + k.Description
+		}
+		items = append(items, Item{Label: title, Detail: detail, Session: key, Enter: running(key, enter)})
+	}
+	return items
 }

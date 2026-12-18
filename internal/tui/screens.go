@@ -64,6 +64,7 @@ func Home(s *store.Store) (Screen, error) {
 		Section{Title: "Workspaces", Side: true, Empty: "None yet. Press n to create one.", Items: wItems},
 		Section{Title: "Projects", Side: true, Max: 6, Empty: "None yet. Press p to register one.", Items: projectItems(s, projects, workspaces)},
 		Section{Title: "Global tools", Side: true, Max: 4, Empty: "None yet. Press t to add one.", Items: globalTools},
+		Section{Title: "Skills", Side: true, Max: 4, Empty: "None in ~/.claude/skills or ~/.agents/skills.", Items: skillItems(s, "")},
 	)
 	screen.Actions = []Action{
 		{"c", "new task", pickWorkspace(workspaces, func(id string) Effect { return newTask(s, id) })},
@@ -246,6 +247,7 @@ func Workspace(id string) View {
 			{Title: "Projects", Side: true, Empty: "None yet. Press p to add one.", Items: projects},
 			{Title: "Knowledge", Side: true, Items: knowledge},
 			{Title: "Tools", Side: true, Empty: "None yet. Press t to add one.", Items: tools},
+			{Title: "Skills", Side: true, Max: 4, Empty: "None in ~/.claude/skills or ~/.agents/skills.", Items: skillItems(s, id)},
 			{Title: "Documents and links", Side: true, Empty: "None yet. Press l to add one.", Items: links},
 		}
 		screen.Actions = []Action{
