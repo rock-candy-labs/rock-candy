@@ -57,9 +57,9 @@ func closeSession(key, title string) Effect {
 func runningItems() []Item {
 	var items []Item
 	for _, s := range agents.List() {
-		items = append(items, Item{Label: s.Title, Session: s.Key, Enter: openSession(s.Key, s.Title, nil), Remove: closeSession(s.Key, s.Title)})
+		items = append(items, Item{ID: s.Key, Label: s.Title, Session: s.Key, Enter: openSession(s.Key, s.Title, nil), Remove: closeSession(s.Key, s.Title)})
 	}
-	return items
+	return ordered(items, runningOrder)
 }
 
 type sessionJob struct {

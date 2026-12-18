@@ -71,6 +71,7 @@ func (m *Model) View() string {
 	if width <= 0 {
 		width = 120
 	}
+	moving = m.moving != nil
 	header := m.header(width)
 	footer := m.footer(width)
 	m.clicks.top, m.clicks.lines = len(header), m.clicks.lines[:0]
@@ -177,6 +178,8 @@ func (m *Model) shortcuts() [][2]string {
 		return [][2]string{{"enter", "confirm"}, {"tab", "next field"}, {"esc", "cancel"}}
 	case m.keys:
 		return [][2]string{{"any key", "close"}}
+	case m.moving != nil:
+		return [][2]string{{"↑↓", "move"}, {"enter", "done"}, {"esc", "put it back"}}
 	case m.searching:
 		return [][2]string{{"type", "to filter"}, {"↑↓", "move"}, {"enter", "open"}, {"esc", "clear"}}
 	case m.screen.Text != "":
@@ -419,6 +422,9 @@ func bottom(note string, width int, active bool) string {
 	return border.Render("╰"+strings.Repeat("─", max(width-lipgloss.Width(note)-4, 0))) + dimStyle.Render(note) + border.Render("─╯")
 }
 
+// moving draws the selected row as the one being moved.
+var moving bool
+
 func row(item Item, inner, labels int, selected bool) string {
 	paint := func(st lipgloss.Style, text string) string {
 		if selected {
@@ -430,6 +436,9 @@ func row(item Item, inner, labels int, selected bool) string {
 	label := lipgloss.NewStyle()
 	if selected {
 		mark = paint(lipgloss.NewStyle().Foreground(accent), "▌ ")
+		if moving {
+			mark = paint(lipgloss.NewStyle().Foreground(accent), "⇅ ")
+		}
 		label = label.Bold(true)
 	}
 	// An open agent shows what it is doing, before the rest.
@@ -551,6 +560,9 @@ func (m *Model) keysView(width int) []string {
 		}
 		if selected.Remove != nil {
 			item = append(item, [2]string{"d", "remove"})
+		}
+		if sec, _ := m.sectionAt(m.stack[len(m.stack)-1].cursor); sec.Reorder != nil {
+			item = append(item, [2]string{"m", "move in the list"})
 		}
 		if selected.Toggle != nil {
 			item = append(item, [2]string{"space", "select"})

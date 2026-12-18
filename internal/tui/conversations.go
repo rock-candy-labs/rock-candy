@@ -27,7 +27,7 @@ func conversationItems(s *store.Store, workspace string) []Item {
 			agent = a.Name
 		}
 		items = append(items, Item{
-			Label: c.Name, Detail: agent + " · " + store.Ago(c.Used), Session: key,
+			ID: c.ID, Label: c.Name, Detail: agent + " · " + store.Ago(c.Used), Session: key,
 			Enter: openConversation(s, workspace, c.ID),
 			Remove: confirm("Remove "+c.Name+" from the list? The agent keeps its history.", func() error {
 				if open := agents.Get(key); open != nil {

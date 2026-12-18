@@ -142,9 +142,42 @@ cat > "$ROCK_CANDY_HOME/workspaces/library/instructions.md" <<'END'
 END
 
 printf 'id,book,status,returned_on\n1,Frankenstein,open,2026-12-01\n2,Dracula,open,\n3,Emma,open,2026-12-05\n' > "$demo/loans.csv"
+cat > "$demo/fix-loans.md" <<'ENDPROMPT'
+# Goal
+Fix loans that are still open although they have a return date.
+
+# Steps
+1. Run the script with `check <file>`.
+2. For each row, ask whether the book was really returned. Ask everything at once.
+3. List the ids that will change and wait for confirmation.
+4. Run the script with `return <file> <id>...`, only with the confirmed ids.
+5. Check again and summarize the result.
+
+# Cautions
+- Change the file only through the script.
+ENDPROMPT
+cat > "$demo/fix-loans.sh" <<'ENDPROMPT'
+#!/usr/bin/env bash
+# Usage: run.sh check <csv> | run.sh return <csv> <id>...
+# CSV: id,book,status,returned_on
+set -euo pipefail
+
+action=$1 csv=$2
+shift 2
+case $action in
+  check) # open loans that already have a return date
+    awk -F, 'NR == 1 || ($3 == "open" && $4 != "")' "$csv" ;;
+  return)
+    new=$(mktemp "$csv.XXXXXX")
+    awk -F, -v OFS=, -v ids=" $* " 'NR > 1 && index(ids, " " $1 " ") { $3 = "returned" } { print }' "$csv" > "$new"
+    mv "$new" "$csv"
+    echo "Changed: $*" ;;
+  *) echo "unknown action: $action" >&2; exit 2 ;;
+esac
+ENDPROMPT
+chmod +x "$demo/fix-loans.sh"
 "$rc" tool add "Fix loans" --workspace library --when "A returned book still shows as borrowed" \
-  --param "CSV file" --changes-data \
-  --prompt "$root/examples/fix-loans/prompt.md" --script "$root/examples/fix-loans/run.sh"
+  --param "CSV file" --changes-data --prompt "$demo/fix-loans.md" --script "$demo/fix-loans.sh"
 printf '#!/usr/bin/env bash\ndf -h "$1"\n' > "$demo/disk.sh"
 "$rc" tool add "Disk space" --when "See how much is left in a folder" --param Folder --script "$demo/disk.sh"
 

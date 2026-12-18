@@ -51,23 +51,24 @@ func Home(s *store.Store) (Screen, error) {
 	}
 	// These appear only when there is something in them.
 	if open := runningItems(); len(open) > 0 {
-		screen.Sections = append(screen.Sections, Section{Title: "Running agents", Items: open})
+		screen.Sections = append(screen.Sections, Section{Title: "Running agents", Items: open,
+			Reorder: func(ids []string) error { runningOrder = ids; return nil }})
 	}
 	if len(inbox) > 0 {
 		screen.Sections = append(screen.Sections, Section{Title: "Needs you", Items: inbox})
 	}
 	if talks := conversationItems(s, ""); len(talks) > 0 {
-		screen.Sections = append(screen.Sections, Section{Title: "Conversations", Max: 5, Items: talks})
+		screen.Sections = append(screen.Sections, orderedSection(s, "conversations:", Section{Title: "Conversations", Max: 5, Items: talks}))
 	}
 	if len(tasks) > 0 {
-		screen.Sections = append(screen.Sections, Section{Title: "Open tasks", Items: tasks})
+		screen.Sections = append(screen.Sections, orderedSection(s, "tasks:", Section{Title: "Open tasks", Items: tasks}))
 	}
 	if len(tasks) == 0 && len(inbox) == 0 {
 		screen.Sections = append(screen.Sections, Section{Title: "Open tasks", Empty: "None open. Press c to start one."})
 	}
 	screen.Sections = append(screen.Sections,
 		Section{Title: "Workspaces", Side: true, Empty: "None yet. Press n to create one.", Items: wItems},
-		Section{Title: "Projects", Side: true, Max: 6, Empty: "None yet. Press p to register one.", Items: projectItems(s, projects, workspaces)},
+		orderedSection(s, "projects:", Section{Title: "Projects", Side: true, Max: 6, Empty: "None yet. Press p to register one.", Items: projectItems(s, projects, workspaces)}),
 		Section{Title: "Global tools", Side: true, Max: 4, Empty: "None yet. Press t to add one.", Items: globalTools},
 		Section{Title: "Skills", Side: true, Max: 4, Empty: "None in ~/.claude/skills or ~/.agents/skills.", Items: skillItems(s, "")},
 	)
@@ -110,7 +111,7 @@ func Projects(s *store.Store) (Screen, error) {
 		return screen, err
 	}
 	workspaces, err := s.Workspaces()
-	screen.Sections = []Section{{Title: "Registered", Empty: "None yet. Press p to register one.", Items: projectItems(s, projects, workspaces)}}
+	screen.Sections = []Section{orderedSection(s, "projects:", Section{Title: "Registered", Empty: "None yet. Press p to register one.", Items: projectItems(s, projects, workspaces)})}
 	screen.Actions = []Action{{"p", "register project", registerProject(s)}}
 	return screen, err
 }
@@ -126,7 +127,7 @@ func projectItems(s *store.Store, projects []store.Project, workspaces []store.W
 	var items []Item
 	for _, p := range projects {
 		used := cmp.Or(strings.Join(used[p.ID], ", "), "in no workspace")
-		items = append(items, Item{Label: p.Name, Detail: used, Enter: Open(Project(p.ID)),
+		items = append(items, Item{ID: p.ID, Label: p.Name, Detail: used, Enter: Open(Project(p.ID)),
 			Remove: confirm("Unregister "+p.Name+" and delete its knowledge? The repository folder stays.", func() error { return s.RemoveProject(p.ID) })})
 	}
 	return items
@@ -236,6 +237,7 @@ func Workspace(id string) View {
 			if p, err := s.Project(pid); err == nil {
 				item = Item{Label: p.Name, Detail: place(p), Enter: Open(Project(pid))}
 			}
+			item.ID = pid
 			item.Remove = confirm("Take "+item.Label+" out of this workspace?", func() error { return s.Detach(id, pid) })
 			projects = append(projects, item)
 		}
@@ -265,9 +267,9 @@ func Workspace(id string) View {
 			knowledge = append(knowledge, item)
 		}
 		screen.Sections = []Section{
-			{Title: "Conversations", Max: 5, Empty: "None yet. Press a to start one.", Items: conversationItems(s, id)},
-			{Title: "Tasks", Empty: "None open. Press n to create one.", Items: tasks},
-			{Title: "Projects", Side: true, Empty: "None yet. Press p to add one.", Items: projects},
+			orderedSection(s, "conversations:"+id, Section{Title: "Conversations", Max: 5, Empty: "None yet. Press a to start one.", Items: conversationItems(s, id)}),
+			orderedSection(s, "tasks:"+id, Section{Title: "Tasks", Empty: "None open. Press n to create one.", Items: tasks}),
+			orderedSection(s, "projects:"+id, Section{Title: "Projects", Side: true, Empty: "None yet. Press p to add one.", Items: projects}),
 			{Title: "Knowledge", Side: true, Items: knowledge},
 			{Title: "Documents and links", Side: true, Empty: "None yet. Press l to add one.", Items: links},
 			{Title: "Tools", Side: true, Empty: "None yet. Press t to add one.", Items: tools},

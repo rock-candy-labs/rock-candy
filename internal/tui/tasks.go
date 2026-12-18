@@ -24,8 +24,12 @@ func taskItems(s *store.Store, workspace string) ([]Item, error) {
 		if workspace == "" {
 			detail = t.Workspace + " · " + detail
 		}
+		id := t.ID
+		if workspace == "" {
+			id = t.Workspace + "/" + t.ID
+		}
 		items = append(items, Item{
-			Label: t.Title, Detail: detail, Session: taskKey(t.Task),
+			ID: id, Label: t.Title, Detail: detail, Session: taskKey(t.Task),
 			Enter: Open(Task(t.Workspace, t.ID)), Remove: removeTask(s, t.Task),
 		})
 	}

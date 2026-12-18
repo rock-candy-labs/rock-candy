@@ -35,6 +35,10 @@ type Screen struct {
 }
 
 type Section struct {
+	// Reorder records the ids of the items in the order the person chose,
+	// with m. Lists without it keep their own order.
+	Reorder func(ids []string) error
+
 	Title string
 	Empty string
 	Items []Item
@@ -58,6 +62,7 @@ type Item struct {
 	Preview Effect // shows what Enter will do
 	Session string // the key of the agent session it opens, to show its state
 	Toggle  Effect // space: marks or unmarks it, in lists to choose several
+	ID      string // what keeps its place in a list the person orders
 }
 
 type Action struct {
@@ -177,6 +182,7 @@ type Model struct {
 	areas         map[int]*textarea.Model // the long fields, by index
 	textRoom      int                     // the lines a text had on screen when last drawn
 	clicks        clicks                  // where each item was drawn
+	moving        []string                // while moving an item, its list's order before
 	mouse         bool                    // the terminal sends clicks and the wheel
 	focused       int
 	err           error
@@ -207,7 +213,7 @@ func Run(s *store.Store) error {
 // click selects the item clicked, or opens it when it is already selected,
 // and the wheel moves through lists and texts.
 func (m *Model) click(e tea.MouseEvent) tea.Cmd {
-	if m.form != nil || m.keys || m.quitting {
+	if m.form != nil || m.keys || m.quitting || m.moving != nil {
 		return nil
 	}
 	if e.Action != tea.MouseActionPress {
@@ -312,6 +318,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.searching {
 			return m, m.searchKey(msg)
+		}
+		if m.moving != nil {
+			return m, m.moveKey(msg.String())
 		}
 		if m.keys { // any key closes the list of keys
 			m.keys = false
@@ -454,6 +463,13 @@ func (m *Model) screenKey(key string) tea.Cmd {
 			effect = m.screen.Run
 		} else if len(items) > 0 {
 			effect = items[top.cursor].Enter
+		}
+	case "m":
+		if len(items) > 0 && m.screen.Text == "" {
+			if sec, _ := m.sectionAt(top.cursor); sec.Reorder != nil && top.filter == "" {
+				m.moving = ids(sec.Items)
+				return nil
+			}
 		}
 	case "v":
 		if len(items) > 0 {
@@ -793,4 +809,59 @@ func boolInt(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// sectionAt finds the section of an item, and where its items start.
+func (m *Model) sectionAt(index int) (Section, int) {
+	n := 0
+	for _, sec := range m.sections() {
+		if index < n+len(sec.Items) {
+			return sec, n
+		}
+		n += len(sec.Items)
+	}
+	return Section{}, n
+}
+
+func ids(items []Item) []string {
+	var list []string
+	for _, i := range items {
+		list = append(list, i.ID)
+	}
+	return list
+}
+
+// moveKey moves the selected item in its list, recording each step; esc
+// puts the list back as it was.
+func (m *Model) moveKey(key string) tea.Cmd {
+	top := &m.stack[len(m.stack)-1]
+	sec, start := m.sectionAt(top.cursor)
+	at := top.cursor - start
+	order := ids(sec.Items)
+	switch key {
+	case "up", "k", "down", "j":
+		to := at - 1
+		if key == "down" || key == "j" {
+			to = at + 1
+		}
+		if to < 0 || to >= len(order) || sec.Reorder == nil {
+			return nil
+		}
+		order[at], order[to] = order[to], order[at]
+		if m.err = sec.Reorder(order); m.err == nil {
+			top.cursor += to - at
+			m.refresh()
+		}
+	case "esc":
+		if sec.Reorder != nil {
+			moved := order[at]
+			m.err = sec.Reorder(m.moving)
+			top.cursor = start + slices.Index(m.moving, moved)
+			m.refresh()
+		}
+		m.moving = nil
+	case "enter", "m", "q":
+		m.moving = nil
+	}
+	return nil
 }

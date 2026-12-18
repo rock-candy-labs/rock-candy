@@ -722,3 +722,61 @@ func TestMouseComesBackAfterAProgram(t *testing.T) {
 		t.Error("the mouse was not turned on again")
 	}
 }
+
+func TestMoveTasksInTheList(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, title := range []string{"First", "Second", "Third"} {
+		if _, err := s.AddTask("one", title, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	order := func(m *Model) string {
+		v := ansi.Strip(m.View())
+		var seen []string
+		for _, title := range []string{"First", "Second", "Third", "Fourth"} {
+			if i := strings.Index(v, title); i >= 0 {
+				seen = append(seen, fmt.Sprintf("%05d%s", i, title))
+			}
+		}
+		slices.Sort(seen)
+		for i := range seen {
+			seen[i] = seen[i][5:]
+		}
+		return strings.Join(seen, " ")
+	}
+	m := New(s, Workspace("one"))
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	before := order(m)
+	first := strings.Fields(before)[0]
+
+	press(m, "m")
+	see(t, m, "⇅ "+first)
+	see(t, m, "esc put it back")
+	press(m, "down", "down", "enter")
+	moved := order(m)
+	if strings.Fields(moved)[2] != first {
+		t.Fatalf("%s did not go to the end: %s", first, moved)
+	}
+	m = New(s, Workspace("one")) // the order stays
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	if order(m) != moved {
+		t.Errorf("order after leaving = %s, want %s", order(m), moved)
+	}
+
+	if _, err := s.AddTask("one", "Fourth", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	m = New(s, Workspace("one"))
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	if got := order(m); !strings.HasPrefix(got, "Fourth ") || !strings.HasSuffix(got, moved) {
+		t.Errorf("a new task does not come first: %s", got)
+	}
+
+	press(m, "down", "m", "down", "esc") // esc puts it back
+	if got := order(m); !strings.HasSuffix(got, moved) {
+		t.Errorf("esc did not put it back: %s", got)
+	}
+}
