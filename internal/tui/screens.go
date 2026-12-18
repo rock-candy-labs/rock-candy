@@ -269,9 +269,9 @@ func Workspace(id string) View {
 			{Title: "Tasks", Empty: "None open. Press n to create one.", Items: tasks},
 			{Title: "Projects", Side: true, Empty: "None yet. Press p to add one.", Items: projects},
 			{Title: "Knowledge", Side: true, Items: knowledge},
+			{Title: "Documents and links", Side: true, Empty: "None yet. Press l to add one.", Items: links},
 			{Title: "Tools", Side: true, Empty: "None yet. Press t to add one.", Items: tools},
 			{Title: "Skills", Side: true, Max: 4, Empty: "None in ~/.claude/skills or ~/.agents/skills.", Items: skillItems(s, id)},
-			{Title: "Documents and links", Side: true, Empty: "None yet. Press l to add one.", Items: links},
 		}
 		screen.Actions = []Action{
 			{"n", "new task", newTask(s, id)},
