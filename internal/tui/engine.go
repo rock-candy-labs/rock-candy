@@ -183,7 +183,7 @@ func New(s *store.Store, first View) *Model {
 
 func Run(s *store.Store) error {
 	defer agents.CloseAll()
-	_, err := tea.NewProgram(New(s, Home), tea.WithAltScreen()).Run()
+	_, err := tea.NewProgram(New(s, Home), tea.WithAltScreen(), tea.WithInput(keyInput{os.Stdin})).Run()
 	return err
 }
 

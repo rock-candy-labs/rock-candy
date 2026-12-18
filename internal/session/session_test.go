@@ -115,3 +115,15 @@ func TestDetachKey(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyboardFlagsSetWithoutPushing(t *testing.T) {
+	var m modes
+	m.apply([]byte("\x1b[=1;1u"))
+	if got := m.sequence(); got != "\x1b[=1;1u" {
+		t.Errorf("modes = %q", got)
+	}
+	m.apply([]byte("\x1b[>3u\x1b[=5;1u"))
+	if got := m.sequence(); got != "\x1b[=1;1u\x1b[>5u" {
+		t.Errorf("modes after a push = %q", got)
+	}
+}

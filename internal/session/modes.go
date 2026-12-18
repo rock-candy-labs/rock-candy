@@ -13,13 +13,15 @@ import (
 type modes struct {
 	private map[string]bool // ?1049, ?2004... -> on
 	kitty   []string        // pushed keyboard flags
+	flags   string          // keyboard flags set without pushing
 }
 
 var (
 	privateMode = regexp.MustCompile(`\x1b\[\?([0-9;]+)([hl])`)
 	kittyPush   = regexp.MustCompile(`\x1b\[>([0-9]*)u`)
 	kittyPop    = regexp.MustCompile(`\x1b\[<([0-9]*)u`)
-	anyKitty    = regexp.MustCompile(`\x1b\[[<>][0-9]*u`)
+	kittySet    = regexp.MustCompile(`\x1b\[=([0-9]*)(?:;([0-9]))?u`)
+	anyKitty    = regexp.MustCompile(`\x1b\[(?:[<>][0-9]*|=[0-9]*(?:;[0-9])?)u`)
 )
 
 func (m *modes) apply(data []byte) {
@@ -35,6 +37,14 @@ func (m *modes) apply(data []byte) {
 	for _, seq := range anyKitty.FindAll(data, -1) {
 		if p := kittyPush.FindSubmatch(seq); p != nil {
 			m.kitty = append(m.kitty, string(p[1]))
+			continue
+		}
+		if p := kittySet.FindSubmatch(seq); p != nil {
+			if len(m.kitty) > 0 { // it changes the top of the stack
+				m.kitty[len(m.kitty)-1] = string(p[1])
+			} else {
+				m.flags = string(p[1])
+			}
 			continue
 		}
 		n := 1
@@ -59,6 +69,9 @@ func (m *modes) sequence() string {
 			state = "h"
 		}
 		b.WriteString("\x1b[?" + k + state)
+	}
+	if m.flags != "" {
+		b.WriteString("\x1b[=" + m.flags + ";1u")
 	}
 	for _, flags := range m.kitty {
 		b.WriteString("\x1b[>" + flags + "u")

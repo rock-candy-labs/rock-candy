@@ -36,7 +36,7 @@ const clean = "\x1b[?1049l\x1b[0m\x1b[H\x1b[2J\x1b[3J"
 // mouse, focus, paste and keyboard modes, hidden cursor.
 const reset = "\x1b[0m\x1b[r\x1b[?1049l\x1b[?25h" +
 	"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l\x1b[?1004l\x1b[?2004l" +
-	"\x1b[<99u\x1b[>4;0m"
+	"\x1b[=0;1u\x1b[<99u\x1b[=0;1u\x1b[>4;0m"
 
 // settle is how long, after the output is sent again, the terminal's answers
 // to old questions in it may still arrive. They are not passed to the agent.

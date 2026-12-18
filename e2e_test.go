@@ -98,7 +98,7 @@ done
 	send("\x1d")                  // back to Rock Candy
 	expect("Return to the agent") // back where it was: the task
 	expect("agent waiting")
-	send("\x1b") // home lists the running agents
+	send("\x1b[27u") // esc as the kitty keyboard protocol sends it: home lists the running agents
 	expect("Running agents")
 	send("\r")                // the first item: the running agent
 	expect("you said: hello") // the history comes back
