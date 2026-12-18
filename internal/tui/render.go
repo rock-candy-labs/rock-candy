@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/GuilhermeCaruso/rock-candy/internal/session"
@@ -73,6 +74,9 @@ func (m *Model) View() string {
 		body = m.keysView(width)
 	case m.screen.Text != "":
 		body = m.textLines()
+		if filter := m.stack[len(m.stack)-1].filter; filter != "" {
+			body = highlight(body, filter)
+		}
 		if room > 0 && len(body) > room {
 			start := min(m.stack[len(m.stack)-1].cursor, len(body)-room)
 			body = body[start : start+room]
@@ -153,7 +157,21 @@ func (m *Model) shortcuts() [][2]string {
 	case m.searching:
 		return [][2]string{{"type", "to filter"}, {"↑↓", "move"}, {"enter", "open"}, {"esc", "clear"}}
 	case m.screen.Text != "":
-		return [][2]string{{"enter", "run"}, {"↑↓ space", "scroll"}, {"esc", "back"}}
+		top := m.stack[len(m.stack)-1]
+		var keys [][2]string
+		if m.screen.Run != nil {
+			keys = append(keys, [2]string{"enter", "run"})
+		}
+		keys = append(keys, [2]string{"↑↓ space", fmt.Sprintf("scroll (%d/%d)", top.cursor+1, len(m.textLines()))})
+		if top.filter != "" {
+			keys = append(keys, [2]string{"n", fmt.Sprintf("next of %d", m.matches())})
+		} else {
+			keys = append(keys, [2]string{"/", "search"})
+		}
+		for _, a := range m.screen.Actions {
+			keys = append(keys, [2]string{a.Key, a.Label})
+		}
+		return append(keys, [2]string{"esc", "back"})
 	}
 	var keys [][2]string
 	if items := m.items(); len(items) > 0 {
@@ -540,4 +558,29 @@ func suggestionLines(in textinput.Model) []string {
 		lines = append(lines, dimStyle.Render(fmt.Sprintf("    %d of %d", current+1, len(all))))
 	}
 	return lines
+}
+
+// highlight marks what was searched in a text. A line with a match loses its
+// other colors, which is enough to find it.
+func highlight(lines []string, filter string) []string {
+	out := slices.Clone(lines)
+	mark := lipgloss.NewStyle().Reverse(true)
+	for i, l := range out {
+		plain := ansi.Strip(l)
+		if len(strings.ToLower(plain)) != len(plain) {
+			continue // positions would not match
+		}
+		at := strings.Index(strings.ToLower(plain), strings.ToLower(filter))
+		if at < 0 {
+			continue
+		}
+		var b strings.Builder
+		for at >= 0 {
+			b.WriteString(plain[:at] + mark.Render(plain[at:at+len(filter)]))
+			plain = plain[at+len(filter):]
+			at = strings.Index(strings.ToLower(plain), strings.ToLower(filter))
+		}
+		out[i] = b.String() + plain
+	}
+	return out
 }

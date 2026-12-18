@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // View describes a screen from the stored data. It runs again after each change.
@@ -277,6 +278,9 @@ func (m *Model) searchKey(msg tea.KeyMsg) tea.Cmd {
 		return m.screenKey(msg.String())
 	case "enter":
 		m.searching = false
+		if m.screen.Text != "" {
+			return nil // a text keeps what was searched, and n goes to the next
+		}
 		if slices.ContainsFunc(m.items(), func(i Item) bool { return i.Toggle != nil }) {
 			return nil // in lists to choose from, enter keeps the filter to choose with
 		}
@@ -285,7 +289,36 @@ func (m *Model) searchKey(msg tea.KeyMsg) tea.Cmd {
 	var cmd tea.Cmd
 	m.search, cmd = m.search.Update(msg)
 	top.filter, top.cursor = m.search.Value(), 0
+	if m.screen.Text != "" {
+		m.findNext(0)
+	}
 	return cmd
+}
+
+// findNext moves a text to the first line, from the given one on, that has
+// what was searched, coming back to the top after the last.
+func (m *Model) findNext(from int) {
+	top := &m.stack[len(m.stack)-1]
+	lines := m.textLines()
+	for i := range lines {
+		at := (from + i) % len(lines)
+		if top.filter != "" && strings.Contains(strings.ToLower(ansi.Strip(lines[at])), strings.ToLower(top.filter)) {
+			top.cursor = at
+			return
+		}
+	}
+}
+
+// matches counts the lines of a text that have what was searched.
+func (m *Model) matches() int {
+	filter := strings.ToLower(m.stack[len(m.stack)-1].filter)
+	n := 0
+	for _, l := range m.textLines() {
+		if filter != "" && strings.Contains(strings.ToLower(ansi.Strip(l)), filter) {
+			n++
+		}
+	}
+	return n
 }
 
 func (m *Model) screenKey(key string) tea.Cmd {
@@ -298,8 +331,13 @@ func (m *Model) screenKey(key string) tea.Cmd {
 		return nil
 	}
 	switch key {
+	case "n":
+		if m.screen.Text != "" && top.filter != "" {
+			m.findNext(top.cursor + 1)
+			return nil
+		}
 	case "/":
-		if m.screen.Text == "" {
+		{
 			m.searching = true
 			m.search = textinput.New()
 			m.search.Prompt = "/ "
@@ -545,11 +583,11 @@ func (m *Model) refresh() {
 func (m *Model) textLines() []string {
 	text := m.screen.Text
 	if m.width > 0 {
-		text = lipgloss.NewStyle().Width(m.width).Render(text)
+		text = lipgloss.NewStyle().Width(max(m.width-2, 20)).Render(text)
 	}
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
-		lines[i] = strings.TrimRight(line, " ")
+		lines[i] = strings.TrimRight("  "+line, " ")
 	}
 	return lines
 }

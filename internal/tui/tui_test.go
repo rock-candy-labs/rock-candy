@@ -573,3 +573,58 @@ func TestConversationsAreKeptUntilRemoved(t *testing.T) {
 		t.Errorf("not removed: %+v", list)
 	}
 }
+
+func TestReadTheKnowledgeAndDocsInside(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	base := s.KnowledgeDir(store.WorkspaceScope("one"))
+	files := map[string]string{
+		"index.md":           "# Payments\n\nSee [the flow](flow.md).\n",
+		"flow.md":            "# Payments flow\n\n- The checkout calls **payments-api**\n- Settlement runs nightly\n\n```\nPOST /v1/charges\n```\n" + strings.Repeat("filler\n", 80) + "ledger again\n",
+		"adr/0001-ledger.md": "Ledger decision",
+		"diagram.png":        "\x89PNG\x00\x01",
+	}
+	for name, text := range files {
+		os.MkdirAll(filepath.Dir(filepath.Join(base, name)), 0o700)
+		os.WriteFile(filepath.Join(base, name), []byte(text), 0o600)
+	}
+	m := New(s, Workspace("one"))
+	press(m, "/", "How the projects", "enter") // the base opens as a list, the index first
+	see(t, m, "index.md")
+	see(t, m, "the map")
+	see(t, m, "adr/")
+	see(t, m, "not text")
+	see(t, m, "u update the base")
+	if v := m.View(); strings.Index(v, "index.md") > strings.Index(v, "flow.md") {
+		t.Errorf("the index is not first:\n%s", v)
+	}
+
+	m = New(s, Read(filepath.Join(base, "flow.md")))
+	see(t, m, "• The checkout calls payments-api")
+	see(t, m, "POST /v1/charges")
+	if strings.Contains(m.View(), "```") || strings.Contains(m.View(), "**") {
+		t.Errorf("markdown marks left:\n%s", m.View())
+	}
+	see(t, m, "e edit")
+	see(t, m, "/ search")
+	press(m, "/", "ledger", "enter")
+	see(t, m, "next of 1")
+	see(t, m, "ledger again")
+
+	m = New(s, Browse(base, browsing{}))
+	press(m, "/", "adr", "enter") // the folder, then up again
+	see(t, m, "0001-ledger.md")
+	see(t, m, "..")
+	press(m, "down", "enter")
+	see(t, m, "Ledger decision")
+	press(m, "esc", "up", "enter")
+	see(t, m, "flow.md")
+	if strings.Contains(m.View(), "..") {
+		t.Errorf("went above the base:\n%s", m.View())
+	}
+
+	m = New(s, Read(filepath.Join(base, "diagram.png")))
+	see(t, m, "not text")
+}

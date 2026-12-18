@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -54,6 +56,9 @@ func Home(s *store.Store) (Screen, error) {
 	if len(inbox) > 0 {
 		screen.Sections = append(screen.Sections, Section{Title: "Needs you", Items: inbox})
 	}
+	if talks := conversationItems(s, ""); len(talks) > 0 {
+		screen.Sections = append(screen.Sections, Section{Title: "Conversations", Max: 5, Items: talks})
+	}
 	if len(tasks) > 0 {
 		screen.Sections = append(screen.Sections, Section{Title: "Open tasks", Items: tasks})
 	}
@@ -62,7 +67,6 @@ func Home(s *store.Store) (Screen, error) {
 	}
 	screen.Sections = append(screen.Sections,
 		Section{Title: "Workspaces", Side: true, Empty: "None yet. Press n to create one.", Items: wItems},
-		Section{Title: "Conversations", Side: true, Max: 5, Empty: "None yet. Press a to start one.", Items: conversationItems(s, "")},
 		Section{Title: "Projects", Side: true, Max: 6, Empty: "None yet. Press p to register one.", Items: projectItems(s, projects, workspaces)},
 		Section{Title: "Global tools", Side: true, Max: 4, Empty: "None yet. Press t to add one.", Items: globalTools},
 		Section{Title: "Skills", Side: true, Max: 4, Empty: "None in ~/.claude/skills or ~/.agents/skills.", Items: skillItems(s, "")},
@@ -236,8 +240,12 @@ func Workspace(id string) View {
 			projects = append(projects, item)
 		}
 		for _, l := range all {
+			var read Effect
+			if strings.HasPrefix(l.Target, "docs/") {
+				read = readOrBrowse(filepath.Join(s.ScopeDir(id), filepath.FromSlash(l.Target)))
+			}
 			links = append(links, Item{
-				Label: l.Title, Detail: l.Target,
+				Label: l.Title, Detail: l.Target, Enter: read,
 				Remove: confirm("Remove "+l.Title+" from this workspace?", func() error { return s.RemoveLink(id, l.Target) }),
 			})
 		}
@@ -257,8 +265,8 @@ func Workspace(id string) View {
 			knowledge = append(knowledge, item)
 		}
 		screen.Sections = []Section{
+			{Title: "Conversations", Max: 5, Empty: "None yet. Press a to start one.", Items: conversationItems(s, id)},
 			{Title: "Tasks", Empty: "None open. Press n to create one.", Items: tasks},
-			{Title: "Conversations", Side: true, Max: 5, Empty: "None yet. Press a to start one.", Items: conversationItems(s, id)},
 			{Title: "Projects", Side: true, Empty: "None yet. Press p to add one.", Items: projects},
 			{Title: "Knowledge", Side: true, Items: knowledge},
 			{Title: "Tools", Side: true, Empty: "None yet. Press t to add one.", Items: tools},
@@ -452,7 +460,12 @@ func docItems(s *store.Store, p store.Project) []Item {
 	}
 	var items []Item
 	for _, f := range store.FindDocs(p.Path, patterns) {
-		items = append(items, Item{Label: f})
+		path := filepath.Join(p.Path, f)
+		detail := "file"
+		if info, err := os.Stat(path); err == nil && info.IsDir() {
+			detail, f = "folder", f+"/"
+		}
+		items = append(items, Item{Label: f, Detail: detail, Enter: readOrBrowse(path)})
 	}
 	return items
 }

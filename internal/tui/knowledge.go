@@ -10,9 +10,30 @@ import (
 
 func knowledgeItems(s *store.Store, c store.Scope, label string) []Item {
 	status := s.KnowledgeStatus(c)
-	items := []Item{{Label: label, Detail: status, Enter: agentEffect(func(a launch.Agent) Effect {
+	enter := buildBase(s, c)
+	if status != "not built" {
+		enter = Open(Browse(s.KnowledgeDir(c), browsing{
+			title:   label,
+			first:   map[string]string{"index.md": "the map"},
+			extra:   learningsItems(s, c),
+			actions: []Action{{"u", "update the base (" + status + ")", buildBase(s, c)}},
+		}))
+	}
+	return append([]Item{{Label: label, Detail: status, Enter: enter}}, learningsItems(s, c)...)
+}
+
+func learningsItems(s *store.Store, c store.Scope) []Item {
+	if text, err := s.Learnings(c); err == nil && text != "" {
+		return []Item{{Label: "Learnings", Detail: count(strings.Count(text, "\n")+1, "item"), Enter: Open(Read(s.LearningsFile(c)))}}
+	}
+	return nil
+}
+
+// buildBase asks, then opens an agent that writes or updates a base.
+func buildBase(s *store.Store, c store.Scope) Effect {
+	return agentEffect(func(a launch.Agent) Effect {
 		question := "Build the base now? An agent reads the code and uses your tokens."
-		if status != "not built" {
+		if status := s.KnowledgeStatus(c); status != "not built" {
 			question = "Update the base now? (" + status + ")"
 		}
 		return Ask(Form{Title: question, Terminal: always, Submit: func(_ []string, in io.Reader, out io.Writer) error {
@@ -23,14 +44,7 @@ func knowledgeItems(s *store.Store, c store.Scope, label string) []Item {
 			defer done()
 			return runAgent(cmd, nil, in, out)
 		}})
-	})}}
-	if index := s.Index(c); index != "" {
-		items = append(items, Item{Label: "Read the index", Detail: index, Enter: editFile(index)})
-	}
-	if text, err := s.Learnings(c); err == nil && text != "" {
-		items = append(items, Item{Label: "Learnings", Detail: count(strings.Count(text, "\n")+1, "item"), Enter: editFile(s.LearningsFile(c))})
-	}
-	return items
+	})
 }
 
 func editFile(path string) Effect {
