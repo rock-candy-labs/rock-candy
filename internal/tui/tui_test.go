@@ -841,7 +841,10 @@ func TestMermaidOpensInTheBrowser(t *testing.T) {
 			t.Errorf("page lacks %q:\n%s", want, html)
 		}
 	}
-	os.Remove(page)
+	removeDiagrams() // as when Rock Candy closes
+	if _, err := os.Stat(page); err == nil {
+		t.Error("the page stayed")
+	}
 
 	plain := filepath.Join(t.TempDir(), "plain.md")
 	os.WriteFile(plain, []byte("# No diagrams\n"), 0o600)

@@ -42,6 +42,14 @@ func writeDiagrams(path string, found []diagram) (string, error) {
 	return page, os.WriteFile(page, []byte(b.String()), 0o600)
 }
 
+// removeDiagrams deletes the pages written for diagrams, when Rock Candy closes.
+func removeDiagrams() {
+	pages, _ := filepath.Glob(filepath.Join(os.TempDir(), "rock-candy-diagrams-*.html"))
+	for _, p := range pages {
+		os.Remove(p)
+	}
+}
+
 const diagramPage = `<!DOCTYPE html>
 <html lang="en">
 <head>

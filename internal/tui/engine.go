@@ -197,6 +197,7 @@ func New(s *store.Store, first View) *Model {
 
 func Run(s *store.Store) error {
 	defer agents.CloseAll()
+	defer removeDiagrams()
 	if err := UseTheme(s); err != nil {
 		return err
 	}
