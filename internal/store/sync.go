@@ -21,6 +21,8 @@ type local struct {
 	// Trusted lists the folders written to each agent's settings, so that
 	// turning trust off removes them and nothing else.
 	Trusted map[string][]string `yaml:"trusted,omitempty"`
+	// Conversations are the named agent conversations, by workspace.
+	Conversations map[string][]Conversation `yaml:"conversations,omitempty"`
 }
 
 // The agent files are generated with this machine's paths on each launch.

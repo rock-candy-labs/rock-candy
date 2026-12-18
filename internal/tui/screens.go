@@ -36,7 +36,7 @@ func Home(s *store.Store) (Screen, error) {
 	}
 	var wItems []Item
 	for _, w := range workspaces {
-		wItems = append(wItems, Item{Label: w.Name, Detail: count(len(w.Projects), "project"), Session: agentKey(w.ID), Enter: Open(Workspace(w.ID)),
+		wItems = append(wItems, Item{Label: w.Name, Detail: count(len(w.Projects), "project"), Enter: Open(Workspace(w.ID)),
 			Remove: confirm("Delete "+w.Name+" with its tasks, documents, tools and knowledge? Repositories stay.", func() error { return s.RemoveWorkspace(w.ID) })})
 	}
 	// Until the person answers, offer to stop the agents' folder questions.
@@ -62,13 +62,14 @@ func Home(s *store.Store) (Screen, error) {
 	}
 	screen.Sections = append(screen.Sections,
 		Section{Title: "Workspaces", Side: true, Empty: "None yet. Press n to create one.", Items: wItems},
+		Section{Title: "Conversations", Side: true, Max: 5, Empty: "None yet. Press a to start one.", Items: conversationItems(s, "")},
 		Section{Title: "Projects", Side: true, Max: 6, Empty: "None yet. Press p to register one.", Items: projectItems(s, projects, workspaces)},
 		Section{Title: "Global tools", Side: true, Max: 4, Empty: "None yet. Press t to add one.", Items: globalTools},
 		Section{Title: "Skills", Side: true, Max: 4, Empty: "None in ~/.claude/skills or ~/.agents/skills.", Items: skillItems(s, "")},
 	)
 	screen.Actions = []Action{
 		{"c", "new task", pickWorkspace(workspaces, func(id string) Effect { return newTask(s, id) })},
-		{"a", "agent", workspaceAgentKey(s, "")},
+		{"a", "new conversation", newConversation(s, "")},
 		{"n", "new workspace", Ask(Form{
 			Title:  "New workspace",
 			Fields: []string{"Name", "Description (optional)"},
@@ -244,6 +245,7 @@ func Workspace(id string) View {
 		}
 		screen.Sections = []Section{
 			{Title: "Tasks", Empty: "None open. Press n to create one.", Items: tasks},
+			{Title: "Conversations", Side: true, Max: 5, Empty: "None yet. Press a to start one.", Items: conversationItems(s, id)},
 			{Title: "Projects", Side: true, Empty: "None yet. Press p to add one.", Items: projects},
 			{Title: "Knowledge", Side: true, Items: knowledge},
 			{Title: "Tools", Side: true, Empty: "None yet. Press t to add one.", Items: tools},
@@ -252,7 +254,7 @@ func Workspace(id string) View {
 		}
 		screen.Actions = []Action{
 			{"n", "new task", newTask(s, id)},
-			{"a", "agent", workspaceAgentKey(s, id)},
+			{"a", "new conversation", newConversation(s, id)},
 		}
 		screen.More = []Group{{"Agent", []Action{
 			{"v", "preview agent context", workspacePreview(s, id)},

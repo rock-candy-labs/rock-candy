@@ -522,3 +522,33 @@ func TestAddSeveralFromAFolder(t *testing.T) {
 		t.Errorf("projects = %v", w.Projects)
 	}
 }
+
+func TestConversationsAreKeptUntilRemoved(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Workspace("one"))
+	see(t, m, "None yet. Press a to start one.")
+	press(m, "a")
+	see(t, m, "Name: Conversation ")
+	press(m, "ctrl+u", "Sync questions", "enter") // the agent opens in a session
+	list, err := s.Conversations("one")
+	if err != nil || len(list) != 1 || list[0].Name != "Sync questions" || list[0].Session == "" {
+		t.Fatalf("conversations = %+v, %v", list, err)
+	}
+	see(t, m, "Sync questions")
+	see(t, m, "Claude Code · just now")
+
+	m = New(s, Workspace("one")) // still there after leaving
+	see(t, m, "Sync questions")
+	press(m, "d", "enter") // no tasks: the cursor starts on the conversation
+	if list, _ := s.Conversations("one"); len(list) != 0 {
+		t.Errorf("not removed: %+v", list)
+	}
+}

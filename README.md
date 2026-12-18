@@ -22,7 +22,7 @@ It needs git and at least one agent. To try it with fictional data, run `scripts
 4. Open each project and build its knowledge base, then build the workspace's.
 5. Press `n` in the workspace, or `c` on the home screen, to create a task. Add its projects with `p` and choose how to run it.
 
-Press `a` on the home screen or in a workspace to ask questions and plan without a task. Press `?` on any screen to see every key.
+Press `a` on the home screen or in a workspace to start a named conversation, to ask questions and plan without a task. Conversations stay listed, on this machine, until you remove them with `d`; enter goes back to one while it is open and continues it after it closed, even after Rock Candy did. Claude Code takes the conversation's id from Rock Candy; for Codex, Rock Candy finds it in Codex's own records. Press `?` on any screen to see every key.
 
 ### Several agents at once
 

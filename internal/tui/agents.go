@@ -23,15 +23,7 @@ var agents = func() *session.Manager {
 	return m
 }()
 
-func taskKey(t store.Task) string      { return "task:" + t.Workspace + "/" + t.ID }
-func agentKey(workspace string) string { return "agent:" + workspace }
-
-func agentTitle(s *store.Store, workspace string) string {
-	if w, err := s.Workspace(workspace); err == nil {
-		return w.Name + " agent"
-	}
-	return "Global agent"
-}
+func taskKey(t store.Task) string { return "task:" + t.Workspace + "/" + t.ID }
 
 // openSession shows an agent's session, starting it first when it is not open.
 // start may write to the terminal, as preparing a task's worktrees does.

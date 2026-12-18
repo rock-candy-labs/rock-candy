@@ -288,28 +288,6 @@ func agentEffect(open func(launch.Agent) Effect) Effect {
 	}
 }
 
-// workspacePreview shows what the agent key opens.
-func workspacePreview(s *store.Store, id string) Effect {
-	return agentEffect(func(a launch.Agent) Effect {
-		return Preview("Agent with "+a.Name, func() (string, error) {
-			return launch.WorkspacePreview(s, id, a)
-		}, workspaceAgent(s, id)(a))
-	})
-}
-
-func workspaceAgent(s *store.Store, id string) func(launch.Agent) Effect {
-	return func(a launch.Agent) Effect {
-		return openSession(agentKey(id), agentTitle(s, id), func(io.Reader, io.Writer) (*exec.Cmd, error) {
-			return launch.Workspace(s, id, a)
-		})
-	}
-}
-
-// workspaceAgentKey is the a key: back to the agent when it is open.
-func workspaceAgentKey(s *store.Store, id string) Effect {
-	return running(agentKey(id), agentEffect(workspaceAgent(s, id)))
-}
-
 // runAgent takes the result of a launch function. A failed agent keeps its
 // output visible; a normal exit returns straight to the interface.
 func runAgent(cmd *exec.Cmd, err error, in io.Reader, out io.Writer) error {
