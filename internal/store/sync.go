@@ -6,8 +6,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -131,6 +133,102 @@ func (s *Store) SyncClone(remote string, in io.Reader, out io.Writer) error {
 	return s.CloneMissing(nil, in, out)
 }
 
+// IgnoreFile holds the person's own rules, in the .gitignore format, for what
+// sync does not send. It is sent itself, so every machine ignores the same.
+func (s *Store) IgnoreFile() string { return filepath.Join(s.Root, "ignore") }
+
+const ignoreTemplate = `# What Rock Candy does not sync, in the .gitignore format, besides what it
+# never syncs. Paths start at this folder, for example:
+#   workspaces/*/docs/*.pdf
+#   workspaces/drafts/
+`
+
+// writeIgnore makes .gitignore from the fixed rules and the person's.
+func (s *Store) writeIgnore() error {
+	own, err := os.ReadFile(s.IgnoreFile())
+	if errors.Is(err, fs.ErrNotExist) {
+		own = []byte(ignoreTemplate)
+		err = os.WriteFile(s.IgnoreFile(), own, 0o600)
+	}
+	if err != nil {
+		return err
+	}
+	text := ignored + "\n# From the ignore file\n" + string(own) + "\n# Always sent\n!/ignore\n!/.gitignore\n"
+	return os.WriteFile(filepath.Join(s.Root, ".gitignore"), []byte(text), 0o600)
+}
+
+// leaving lists what the repository has and is now ignored.
+func (s *Store) leaving() ([]string, error) {
+	return gitPaths(s.Root, "ls-files", "-z", "-ci", "--exclude-standard")
+}
+
+// gitPaths runs a git command that lists paths separated by NUL, so names
+// keep their spaces and accents.
+func gitPaths(dir string, args ...string) ([]string, error) {
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	var paths []string
+	for _, p := range strings.Split(string(out), "\x00") {
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths, err
+}
+
+// SyncStatus tells what the next sync sends, what it ignores and what leaves
+// the repository, without sending anything.
+func (s *Store) SyncStatus(out io.Writer) error {
+	if !s.Versioned() {
+		return errors.New("set it up first with: rock-candy sync init <git address>")
+	}
+	if err := s.writeIgnore(); err != nil {
+		return err
+	}
+	leaving, err := s.leaving()
+	if err != nil {
+		return err
+	}
+	changes, err := gitPaths(s.Root, "status", "-z", "--untracked-files=all")
+	if err != nil {
+		return err
+	}
+	ignoredNow, err := gitPaths(s.Root, "status", "-z", "--ignored", "--untracked-files=normal")
+	if err != nil {
+		return err
+	}
+	var send, skip []string
+	for i := 0; i < len(changes); i++ {
+		l := changes[i]
+		if len(l) > 3 && !slices.Contains(leaving, l[3:]) {
+			send = append(send, l[3:])
+		}
+		if l[0] == 'R' || l[0] == 'C' {
+			i++ // a rename is followed by the old name
+		}
+	}
+	for _, l := range ignoredNow {
+		if strings.HasPrefix(l, "!! ") {
+			skip = append(skip, l[3:])
+		}
+	}
+	section := func(title, none string, paths []string) {
+		fmt.Fprintln(out, title)
+		if len(paths) == 0 {
+			fmt.Fprintln(out, "  "+none)
+		}
+		for _, p := range paths {
+			fmt.Fprintln(out, "  "+p)
+		}
+	}
+	section("Sent on the next sync:", "nothing changed", send)
+	if len(leaving) > 0 {
+		section("Leaves the repository, kept on this machine:", "", leaving)
+	}
+	section("Ignored:", "nothing", skip)
+	fmt.Fprintf(out, "\nAdd your own rules to %s.\n", s.IgnoreFile())
+	return nil
+}
+
 // Sync records local changes, joins them with the remote's and clones projects
 // that are not on this machine. It stops, changing nothing, on a conflict.
 func (s *Store) Sync(in io.Reader, out io.Writer) error {
@@ -140,11 +238,19 @@ func (s *Store) Sync(in io.Reader, out io.Writer) error {
 	if err := s.refreshDocuments(); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(s.Root, ".gitignore"), []byte(ignored), 0o600); err != nil {
+	if err := s.writeIgnore(); err != nil {
 		return err
 	}
 	run := func(args ...string) error {
 		return gitStream(in, out, append([]string{"-C", s.Root}, args...)...)
+	}
+	// What was sent and is now ignored leaves the repository, not this machine.
+	if leaving, err := s.leaving(); err != nil {
+		return err
+	} else if len(leaving) > 0 {
+		if _, err := git(s.Root, append([]string{"rm", "-r", "-q", "--cached", "--"}, leaving...)...); err != nil {
+			return err
+		}
 	}
 	if err := run("add", "-A"); err != nil {
 		return err

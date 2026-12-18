@@ -176,6 +176,8 @@ type Model struct {
 	inputs        []textinput.Model
 	areas         map[int]*textarea.Model // the long fields, by index
 	textRoom      int                     // the lines a text had on screen when last drawn
+	clicks        clicks                  // where each item was drawn
+	mouse         bool                    // the terminal sends clicks and the wheel
 	focused       int
 	err           error
 	width, height int
@@ -192,8 +194,56 @@ func Run(s *store.Store) error {
 	if err := UseTheme(s); err != nil {
 		return err
 	}
-	_, err := tea.NewProgram(New(s, Home), tea.WithAltScreen(), tea.WithInput(keyInput{os.Stdin})).Run()
+	m := New(s, Home)
+	options := []tea.ProgramOption{tea.WithAltScreen(), tea.WithInput(keyInput{os.Stdin})}
+	if os.Getenv("ROCK_CANDY_MOUSE") != "off" {
+		m.mouse = true
+		options = append(options, tea.WithMouseCellMotion())
+	}
+	_, err := tea.NewProgram(m, options...).Run()
 	return err
+}
+
+// click selects the item clicked, or opens it when it is already selected,
+// and the wheel moves through lists and texts.
+func (m *Model) click(e tea.MouseEvent) tea.Cmd {
+	if m.form != nil || m.keys || m.quitting {
+		return nil
+	}
+	if e.Action != tea.MouseActionPress {
+		return nil
+	}
+	top := &m.stack[len(m.stack)-1]
+	switch e.Button {
+	case tea.MouseButtonWheelUp, tea.MouseButtonWheelDown:
+		step := 1
+		if e.Button == tea.MouseButtonWheelUp {
+			step = -1
+		}
+		if m.screen.Text != "" {
+			top.cursor = max(min(top.cursor+3*step, m.lastTop()), 0)
+			return nil
+		}
+		return m.screenKey(map[int]string{-1: "up", 1: "down"}[step])
+	case tea.MouseButtonLeft:
+		line := e.Y - m.clicks.top
+		if m.screen.Text != "" || line < 0 || line >= len(m.clicks.lines) {
+			return nil
+		}
+		at := m.clicks.lines[line].left
+		if e.X >= m.clicks.split {
+			at = m.clicks.lines[line].right
+		}
+		if at < 0 || at >= len(m.items()) {
+			return nil
+		}
+		m.searching = false
+		if at == top.cursor {
+			return m.screenKey("enter")
+		}
+		top.cursor = at
+	}
+	return nil
 }
 
 type submitted struct{ err error }
@@ -208,7 +258,22 @@ type edited struct {
 func (m *Model) Init() tea.Cmd { return tea.Batch(tick(), listen()) }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	model, cmd := m.update(msg)
+	switch msg.(type) {
+	case submitted, edited:
+		// Programs run in the terminal, such as agents and the editor, turn
+		// the mouse off; it comes back with Rock Candy.
+		if m.mouse {
+			cmd = tea.Batch(cmd, tea.EnableMouseCellMotion)
+		}
+	}
+	return model, cmd
+}
+
+func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.MouseMsg:
+		return m, m.click(tea.MouseEvent(msg))
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		for _, a := range m.areas {

@@ -73,6 +73,7 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   sync init <git address>                                starts versioning your data
   sync                                                   sends, receives and clones
   sync clone <git address>                               restores on another machine
+  sync status                                            what the next sync sends and ignores
 
 A scope is global, workspace:<id> or project:<id>. Without --workspace, tool,
 agent and instructions are global. Commands that open an agent take
@@ -492,6 +493,8 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		return s.SyncInit(pos[0], in, out)
 	case command == "sync clone" && len(pos) == 1:
 		return s.SyncClone(pos[0], in, out)
+	case command == "sync status" && len(pos) == 0:
+		return s.SyncStatus(out)
 	default:
 		return errors.New("invalid command; see rock-candy help")
 	}

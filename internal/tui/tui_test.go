@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"io"
 	"os"
 	"os/exec"
@@ -661,4 +663,62 @@ func TestTextStopsScrollingAtTheEnd(t *testing.T) {
 	see(t, m, "line 49")
 	press(m, "esc", "/", "line 2", "enter", "n", "n") // line 2, then 20..29, then wraps
 	see(t, m, "next of 11")
+}
+
+func TestMouseSelectsThenOpens(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	for _, name := range []string{"Alpha", "Beta", "Gamma"} {
+		if _, err := s.AddWorkspace(name, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := New(s, Home)
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	at := func(text string) (int, int) {
+		for y, l := range strings.Split(ansi.Strip(m.View()), "\n") {
+			if x := strings.Index(l, text); x >= 0 {
+				return lipgloss.Width(l[:x]), y
+			}
+		}
+		t.Fatalf("no %q in:\n%s", text, m.View())
+		return 0, 0
+	}
+	click := func(text string) {
+		x, y := at(text)
+		m.Update(tea.MouseMsg{X: x + 1, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+	}
+	click("Gamma")
+	if !strings.Contains(ansi.Strip(m.View()), "▌ Gamma") {
+		t.Fatalf("Gamma not selected:\n%s", m.View())
+	}
+	click("Gamma") // the selected one opens
+	see(t, m, "Home › Gamma")
+
+	m.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonLeft, X: 0, Y: 0}) // the header: nothing
+	see(t, m, "Home › Gamma")
+}
+
+func TestWheelScrollsTexts(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	path := filepath.Join(t.TempDir(), "long.md")
+	var lines []string
+	for i := 1; i <= 60; i++ {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o600)
+	m := New(s, Read(path))
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
+	m.View()
+	m.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonWheelDown})
+	see(t, m, "lines 4–")
+	m.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonWheelUp})
+	see(t, m, "lines 1–")
+}
+
+func TestMouseComesBackAfterAProgram(t *testing.T) {
+	m := New(&store.Store{Root: t.TempDir()}, Home)
+	m.mouse = true
+	if _, cmd := m.Update(submitted{}); cmd == nil {
+		t.Error("the mouse was not turned on again")
+	}
 }

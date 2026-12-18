@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -175,5 +176,36 @@ func TestLocateSyncedProject(t *testing.T) {
 	must(t, os.RemoveAll(p.Path))
 	if got := add(t, a, other, ""); got.Path != other {
 		t.Errorf("path = %q", got.Path)
+	}
+}
+
+func TestSyncIgnoresWhatThePersonChooses(t *testing.T) {
+	a, _ := fixture(t)
+	bare := filepath.Join(t.TempDir(), "state.git")
+	run(t, "git", "init", "-q", "--bare", "-b", "main", bare)
+	must(t, a.SyncInit("file://"+bare, none, io.Discard))
+	if !strings.Contains(content(t, a.IgnoreFile()), "Rock Candy does not sync") {
+		t.Fatal("the ignore file was not started")
+	}
+	put(t, filepath.Join(a.Root, "workspaces/one/docs/big file.pdf"), "pdf")
+	must(t, a.Sync(none, io.Discard)) // sent before the rule
+
+	put(t, a.IgnoreFile(), "workspaces/*/docs/*.pdf\n*\n")
+	put(t, filepath.Join(a.Root, "workspaces/one/docs/new.md"), "new")
+	var status strings.Builder
+	must(t, a.SyncStatus(&status))
+	for _, want := range []string{"Leaves the repository", "workspaces/one/docs/big file.pdf", "Ignored:", "local.yaml"} {
+		if !strings.Contains(status.String(), want) {
+			t.Errorf("status lacks %q:\n%s", want, status.String())
+		}
+	}
+	put(t, a.IgnoreFile(), "workspaces/*/docs/*.pdf\n")
+	must(t, a.Sync(none, io.Discard))
+	tracked, _ := gitPaths(a.Root, "ls-files", "-z")
+	if slices.Contains(tracked, "workspaces/one/docs/big file.pdf") || !slices.Contains(tracked, "ignore") || !slices.Contains(tracked, "workspaces/one/docs/new.md") {
+		t.Errorf("tracked = %q", tracked)
+	}
+	if !exists(filepath.Join(a.Root, "workspaces/one/docs/big file.pdf")) {
+		t.Error("the ignored file left this machine")
 	}
 }

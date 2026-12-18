@@ -18,7 +18,7 @@ It needs git and at least one agent. To try it with fictional data, run `scripts
 
 1. Press `p` to register projects. A folder with several repositories inside registers them all. Press `n` to create a workspace.
 2. Open the workspace and press `p` to add projects, pressing enter on each one (or `r` there to register a new one straight into it), then `l` for documents and links.
-3. Press `/` on any list to search it. Enter opens the selected match.
+3. Press `/` on any list to search it. Enter opens the selected match. The mouse works too: a click selects, a click on the selected item opens it, and the wheel moves through lists and texts. Hold shift to select text in the terminal, or set `ROCK_CANDY_MOUSE=off`.
 4. Open each project and build its knowledge base, then build the workspace's.
 5. Press `n` in the workspace, or `c` on the home screen, to create a task. Add its projects with `p` and choose how to run it.
 
@@ -100,7 +100,7 @@ rock-candy sync                                       # sends, receives and clon
 rock-candy sync clone git@github.com:you/state.git    # on the new machine
 ```
 
-Use a **private** repository. Task folders, clones and this machine's paths are not sent.
+Use a **private** repository. Task folders, clones and this machine's paths are not sent. To leave out more, add rules in the `.gitignore` format to `~/.rock-candy/ignore`, which is synced too; what was sent before leaves the repository on the next sync and stays on the machine. `rock-candy sync status` shows what the next sync sends and ignores.
 
 ## Sharing a workspace
 

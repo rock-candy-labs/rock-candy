@@ -73,6 +73,7 @@ func (m *Model) View() string {
 	}
 	header := m.header(width)
 	footer := m.footer(width)
+	m.clicks.top, m.clicks.lines = len(header), m.clicks.lines[:0]
 	room := 0
 	if m.height > 0 {
 		room = max(m.height-len(header)-len(footer), 1)
@@ -261,25 +262,50 @@ func (m *Model) panels(width, room int) []string {
 	sideWidth := width - mainWidth - 1
 	cursor := m.stack[len(m.stack)-1].cursor
 	var mainLines, sideLines []string
+	var mainShows, sideShows []int
 	mainSel, sideSel := -1, -1
 	n := 0
 	for _, s := range sections {
-		column, sel, w := &mainLines, &mainSel, mainWidth
+		column, shown, sel, w := &mainLines, &mainShows, &mainSel, mainWidth
 		if wide && s.Side {
-			column, sel, w = &sideLines, &sideSel, sideWidth
+			column, shown, sel, w = &sideLines, &sideShows, &sideSel, sideWidth
 		}
-		lines, selected := section(s, w, cursor-n)
+		lines, selected, shows := section(s, w, cursor-n)
 		if selected >= 0 {
 			*sel = len(*column) + selected
 		}
 		*column = append(*column, lines...)
+		for _, i := range shows {
+			if i >= 0 {
+				i += n
+			}
+			*shown = append(*shown, i)
+		}
 		n += len(s.Items)
 	}
-	mainLines = fit(mainLines, mainSel, room)
+	start := fit(mainLines, mainSel, room)
+	mainLines, mainShows = window(mainLines, start, room), window(mainShows, start, room)
+	m.clicks.split = width + 1
+	m.clicks.lines = m.clicks.lines[:0]
 	if !wide {
+		for _, i := range mainShows {
+			m.clicks.lines = append(m.clicks.lines, struct{ left, right int }{i, -1})
+		}
 		return mainLines
 	}
-	sideLines = fit(sideLines, sideSel, room)
+	start = fit(sideLines, sideSel, room)
+	sideLines, sideShows = window(sideLines, start, room), window(sideShows, start, room)
+	m.clicks.split = sideWidth + 1
+	for i := range max(len(mainShows), len(sideShows)) {
+		at := struct{ left, right int }{-1, -1}
+		if i < len(sideShows) {
+			at.left = sideShows[i]
+		}
+		if i < len(mainShows) {
+			at.right = mainShows[i]
+		}
+		m.clicks.lines = append(m.clicks.lines, at)
+	}
 	var out []string
 	for i := range max(len(mainLines), len(sideLines)) {
 		l, r := "", ""
@@ -295,26 +321,43 @@ func (m *Model) panels(width, room int) []string {
 }
 
 // fit cuts a column to the room, around the selected line.
-func fit(lines []string, selected, room int) []string {
+// fit is where a column starts showing, so the selected line is in view.
+func fit(lines []string, selected, room int) int {
 	if room <= 0 || len(lines) <= room {
-		return lines
+		return 0
 	}
-	start := 0
 	if selected >= 0 {
-		start = min(max(selected-room/2, 0), len(lines)-room)
+		return min(max(selected-room/2, 0), len(lines)-room)
 	}
-	return lines[start : start+room]
+	return 0
+}
+
+// clicks tells which item each line of the body shows, in each column.
+type clicks struct {
+	top   int // the body's first line on screen
+	split int // in two columns, where the right one starts
+	lines []struct{ left, right int }
+}
+
+func window[T any](list []T, start, room int) []T {
+	if room <= 0 || len(list) <= room {
+		return list
+	}
+	return list[start : start+room]
 }
 
 // section draws one section. cursor is the selected item's index in it, if
 // it is there. A section without items or empty text is plain text.
-func section(s Section, width, cursor int) (lines []string, selected int) {
+// section draws a box of items. shows tells, for each line, the index of the
+// item it shows, or -1, so a click finds the item.
+func section(s Section, width, cursor int) (lines []string, selected int, shows []int) {
 	selected = -1
 	if len(s.Items) == 0 && s.Empty == "" {
 		for _, l := range strings.Split(lipgloss.NewStyle().Width(width).Render(s.Title), "\n") {
 			lines = append(lines, strings.TrimRight(l, " "))
 		}
-		return append(lines, ""), -1
+		lines = append(lines, "")
+		return lines, -1, slices.Repeat([]int{-1}, len(lines))
 	}
 	inner := width - 4
 	var rows []string
@@ -338,13 +381,21 @@ func section(s Section, width, cursor int) (lines []string, selected int) {
 		}
 		end = start + s.Max
 	}
+	shows = []int{-1} // the top border
+	if len(s.Items) == 0 {
+		shows = append(shows, -1)
+	}
 	for i := start; i < end; i++ {
 		if i == cursor {
 			selected = len(rows) + 1 // after the top border
 		}
 		rows = append(rows, row(s.Items[i], inner, labels, i == cursor))
+		shows = append(shows, i)
 	}
 	lines = box(s.Title, len(s.Items), rows, width, selected >= 0)
+	for len(shows) < len(lines) {
+		shows = append(shows, -1)
+	}
 	if hidden := []string{}; start > 0 || end < len(s.Items) {
 		if start > 0 {
 			hidden = append(hidden, fmt.Sprintf("↑ %d", start))
@@ -354,7 +405,7 @@ func section(s Section, width, cursor int) (lines []string, selected int) {
 		}
 		lines[len(lines)-1] = bottom(strings.Join(hidden, " · "), width, selected >= 0)
 	}
-	return lines, selected
+	return lines, selected, shows
 }
 
 // bottom is a box's lower border with a note on the right, such as how many
