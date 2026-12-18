@@ -17,7 +17,7 @@ rock-candy help     # lists every command
 It needs git and at least one agent. To try it with fictional data, run `scripts/demo.sh`.
 
 1. Press `p` to register projects. A folder with several repositories inside registers them all. Press `n` to create a workspace.
-2. Open the workspace and press `p` to add projects, pressing enter on each one, then `l` for documents and links.
+2. Open the workspace and press `p` to add projects, pressing enter on each one (or `r` there to register a new one straight into it), then `l` for documents and links.
 3. Press `/` on any list to search it. Enter opens the selected match.
 4. Open each project and build its knowledge base, then build the workspace's.
 5. Press `n` in the workspace, or `c` on the home screen, to create a task. Add its projects with `p` and choose how to run it.

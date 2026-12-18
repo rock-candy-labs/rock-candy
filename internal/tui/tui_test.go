@@ -323,6 +323,27 @@ func TestPickSeveralProjects(t *testing.T) {
 	}
 }
 
+func TestRegisterAProjectFromTheWorkspace(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(t.TempDir(), "ledger")
+	if err := exec.Command("git", "init", "-q", repo).Run(); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Workspace("one"))
+	press(m, "p")
+	see(t, m, "No projects registered yet. Press r to register one.")
+	press(m, "r", repo, "enter", "enter")
+	if w, _ := s.Workspace("one"); !slices.Equal(w.Projects, []string{"ledger"}) {
+		t.Errorf("projects = %v", w.Projects)
+	}
+	if all, _ := s.Projects(); len(all) != 1 {
+		t.Errorf("registered = %v", all) // for every workspace, as from home
+	}
+}
+
 func TestSearchFiltersAnyList(t *testing.T) {
 	s := &store.Store{Root: t.TempDir()}
 	folder := t.TempDir()

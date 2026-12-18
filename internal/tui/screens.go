@@ -155,7 +155,10 @@ func trustAction(s *store.Store) Action {
 	return Action{"g", "allow agents in Rock Candy folders", trustForm(s)}
 }
 
-func registerProject(s *store.Store) Effect {
+func registerProject(s *store.Store) Effect { return registerInto(s, "") }
+
+// registerInto registers projects and, given a workspace, adds them to it.
+func registerInto(s *store.Store, workspace string) Effect {
 	return Ask(Form{
 		Title:  "Register project",
 		Fields: []string{"Folder, folder of repositories, or git address", "Name (optional, for one)"},
@@ -168,10 +171,20 @@ func registerProject(s *store.Store) Effect {
 		Terminal: func(v []string) bool { return store.IsRemote(v[0]) },
 		Submit: func(v []string, in io.Reader, out io.Writer) error {
 			added, err := s.AddProjects(v[0], v[1], in, out)
-			if err == nil && len(added) > 1 {
+			if err != nil {
+				return err
+			}
+			if len(added) > 1 {
 				fmt.Fprintf(out, "Registered %d projects.\n", len(added))
 			}
-			return err
+			if workspace != "" {
+				for _, p := range added {
+					if err := s.Attach(workspace, p.ID); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
 		},
 	})
 }
@@ -314,7 +327,12 @@ func PickProject(workspaceID string) View {
 			}
 		}
 		screen.Subtitle = w.Name
-		screen.Sections = []Section{{Title: "Press enter on each one to add, then esc", Empty: "All registered projects are in this workspace.", Items: items}}
+		empty := "All registered projects are in this workspace. Press r to register another."
+		if len(all) == 0 {
+			empty = "No projects registered yet. Press r to register one."
+		}
+		screen.Sections = []Section{{Title: "Press enter on each one to add, then esc", Empty: empty, Items: items}}
+		screen.Actions = []Action{{"r", "register a new one", registerInto(s, w.ID)}}
 		return screen, nil
 	}
 }
