@@ -158,8 +158,9 @@ func frontmatter(data []byte, into any) {
 }
 
 // RunSkill opens an agent with the context of a workspace, or the global one,
-// already running a skill: /name for Claude Code, $name for Codex.
-func RunSkill(s *store.Store, workspace string, k Skill, args string) (*exec.Cmd, error) {
+// already running a skill: /name for Claude Code, $name for Codex. Claude Code
+// takes the session id given, if any, so the session can be continued later.
+func RunSkill(s *store.Store, workspace string, k Skill, args, session string) (*exec.Cmd, error) {
 	call := "/" + k.Name
 	if k.Agent.ID == "codex" {
 		call = "$" + k.Name
@@ -167,5 +168,9 @@ func RunSkill(s *store.Store, workspace string, k Skill, args string) (*exec.Cmd
 	if args = strings.TrimSpace(args); args != "" {
 		call += " " + args
 	}
-	return withContext(s, k.Agent, workspace, call)
+	cmd, err := withContext(s, k.Agent, workspace, call)
+	if err == nil && session != "" && k.Agent.ID == "claude" {
+		cmd.Args = slices.Concat(cmd.Args[:1], []string{"--session-id", session}, cmd.Args[1:])
+	}
+	return cmd, err
 }

@@ -20,7 +20,7 @@ import (
 
 // press sends keys and applies the result of submitted forms.
 func press(m *Model, keys ...string) {
-	special := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "down": tea.KeyDown, "up": tea.KeyUp, "tab": tea.KeyTab, "ctrl+s": tea.KeyCtrlS}
+	special := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "down": tea.KeyDown, "up": tea.KeyUp, "tab": tea.KeyTab, "ctrl+s": tea.KeyCtrlS, "ctrl+u": tea.KeyCtrlU}
 	for _, k := range keys {
 		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
 		if t, ok := special[k]; ok {
@@ -850,5 +850,53 @@ func TestMermaidOpensInTheBrowser(t *testing.T) {
 	os.WriteFile(plain, []byte("# No diagrams\n"), 0o600)
 	if strings.Contains(New(&store.Store{Root: t.TempDir()}, Read(plain)).View(), "open diagrams") {
 		t.Error("offered diagrams in a document without them")
+	}
+}
+
+func TestKeepASkillAsAConversation(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	key := "skill:one/claude/discovery"
+	if _, err := agents.Start(key, "/discovery", exec.Command("sleep", "30"), 80, 24); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agents.CloseAll)
+	started := time.Now().Add(-time.Minute)
+	skillRuns[key] = skillRun{workspace: "one", agent: "claude", session: "abc", started: started}
+	m := New(s, Home)
+	see(t, m, "/discovery")
+	see(t, m, "r rename")
+	see(t, m, "w keep as conversation")
+
+	press(m, "r", "ctrl+u", "Payments discovery", "enter")
+	see(t, m, "Payments discovery")
+	if len(skillRuns) == 0 {
+		t.Fatal("renaming forgot the skill")
+	}
+
+	press(m, "w")
+	see(t, m, "the conversations of One")
+	press(m, "enter")
+	list, err := s.Conversations("one")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("conversations: %v %v", list, err)
+	}
+	c := list[0]
+	if c.Name != "Payments discovery" || c.Session != "abc" || c.Agent != "claude" || !c.Created.Equal(started) {
+		t.Errorf("kept %+v", c)
+	}
+	if agents.Get(key) != nil || agents.Get(conversationKey("one", c.ID)) == nil {
+		t.Error("the open agent did not become the conversation")
+	}
+	m.refresh()
+	if strings.Contains(m.View(), "w keep as conversation") {
+		t.Error("a conversation offers to be kept again")
+	}
+
+	press(m, "r", "ctrl+u", "Payments", "enter") // a conversation keeps its new name
+	if c, _ := s.Conversation("one", c.ID); c.Name != "Payments" {
+		t.Errorf("conversation name %q", c.Name)
 	}
 }

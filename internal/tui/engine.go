@@ -59,10 +59,11 @@ type Item struct {
 	Detail  string
 	Enter   Effect
 	Remove  Effect
-	Preview Effect // shows what Enter will do
-	Session string // the key of the agent session it opens, to show its state
-	Toggle  Effect // space: marks or unmarks it, in lists to choose several
-	ID      string // what keeps its place in a list the person orders
+	Preview Effect   // shows what Enter will do
+	Session string   // the key of the agent session it opens, to show its state
+	Toggle  Effect   // space: marks or unmarks it, in lists to choose several
+	ID      string   // what keeps its place in a list the person orders
+	Keys    []Action // keys of its own, which come before the screen's
 }
 
 type Action struct {
@@ -482,6 +483,13 @@ func (m *Model) screenKey(key string) tea.Cmd {
 		}
 	}
 	// A key the selected item does not use goes to the screen's actions.
+	if effect == nil && len(items) > 0 && m.screen.Text == "" {
+		for _, a := range items[top.cursor].Keys {
+			if a.Key == key {
+				effect = a.Do
+			}
+		}
+	}
 	if effect == nil {
 		if a, ok := m.action(key); ok {
 			effect = a.Do

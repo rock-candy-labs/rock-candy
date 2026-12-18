@@ -50,6 +50,17 @@ func (s *Store) Conversation(workspace, id string) (Conversation, error) {
 // AddConversation names a new conversation. Claude Code takes the session id
 // chosen here; Codex chooses its own, which is found later.
 func (s *Store) AddConversation(workspace, name, agent string) (Conversation, error) {
+	session := ""
+	if agent == "claude" {
+		session = NewUUID()
+	}
+	return s.KeepConversation(workspace, name, agent, session, time.Now())
+}
+
+// KeepConversation names a conversation that already started, as a skill's
+// does, so it is kept like the others. An empty session is found later, from
+// when it started, as with Codex.
+func (s *Store) KeepConversation(workspace, name, agent, session string, started time.Time) (Conversation, error) {
 	if name = strings.TrimSpace(name); name == "" {
 		return Conversation{}, errors.New("enter a name")
 	}
@@ -59,10 +70,7 @@ func (s *Store) AddConversation(workspace, name, agent string) (Conversation, er
 		}
 	}
 	now := time.Now()
-	c := Conversation{ID: fmt.Sprintf("%d", now.UnixNano()), Name: name, Agent: agent, Created: now, Used: now}
-	if agent == "claude" {
-		c.Session = newUUID()
-	}
+	c := Conversation{ID: fmt.Sprintf("%d", now.UnixNano()), Name: name, Agent: agent, Session: session, Created: started, Used: now}
 	return c, s.updateLocal(func(l *local) {
 		if l.Conversations == nil {
 			l.Conversations = map[string][]Conversation{}
@@ -93,7 +101,7 @@ func (s *Store) RemoveConversation(workspace, id string) error {
 	})
 }
 
-func newUUID() string {
+func NewUUID() string {
 	var b [16]byte
 	rand.Read(b[:])
 	b[6] = b[6]&0x0f | 0x40 // version 4

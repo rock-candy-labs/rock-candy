@@ -119,6 +119,28 @@ func (m *Manager) Get(key string) *Session {
 	return nil
 }
 
+// Rename gives an open session another title, and another key when it comes to
+// belong to something else, as a skill kept as a conversation does.
+func (m *Manager) Rename(key, to, title string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var found *Session
+	for _, s := range m.list {
+		if s.Key == to && to != key {
+			return errors.New(title + " is already open")
+		}
+		if s.Key == key {
+			found = s
+		}
+	}
+	if found == nil {
+		return errors.New("the agent has closed")
+	}
+	found.Key, found.Title = to, title
+	m.changed()
+	return nil
+}
+
 // List returns the open sessions, oldest first.
 func (m *Manager) List() []*Session {
 	m.mu.Lock()

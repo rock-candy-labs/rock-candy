@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
@@ -53,13 +55,95 @@ func closeSession(key, title string) Effect {
 	})
 }
 
-// runningItems lists the open agents, to move between them.
-func runningItems() []Item {
+// runningItems lists the open agents, to move between them, rename them, and
+// keep a skill's as a conversation.
+func runningItems(st *store.Store) []Item {
 	var items []Item
 	for _, s := range agents.List() {
-		items = append(items, Item{ID: s.Key, Label: s.Title, Session: s.Key, Enter: openSession(s.Key, s.Title, nil), Remove: closeSession(s.Key, s.Title)})
+		item := Item{ID: s.Key, Label: s.Title, Session: s.Key, Enter: openSession(s.Key, s.Title, nil), Remove: closeSession(s.Key, s.Title),
+			Keys: []Action{{"r", "rename", renameAgent(st, s.Key, s.Title)}}}
+		if run, ok := skillRuns[s.Key]; ok {
+			item.Keys = append(item.Keys, Action{"w", "keep as conversation", keepSkill(st, s.Key, s.Title, run)})
+		}
+		items = append(items, item)
 	}
 	return ordered(items, runningOrder)
+}
+
+// skillRun is what a skill's open session needs to be kept as a conversation.
+type skillRun struct {
+	workspace, agent, session string
+	started                   time.Time
+}
+
+// skillRuns holds the skills' open sessions, by key.
+var skillRuns = map[string]skillRun{}
+
+// renameAgent names an open agent. A conversation keeps the name.
+func renameAgent(s *store.Store, key, title string) Effect {
+	name := title
+	return Ask(Form{
+		Title:  "Rename " + title,
+		Fields: []string{"Name"},
+		Values: []string{title},
+		Submit: func(v []string, _ io.Reader, _ io.Writer) error {
+			if name = strings.TrimSpace(v[0]); name == "" {
+				return errors.New("enter a name")
+			}
+			if rest, ok := strings.CutPrefix(key, "conversation:"); ok {
+				i := strings.LastIndex(rest, "/")
+				c, err := s.Conversation(rest[:i], rest[i+1:])
+				if err != nil {
+					return err
+				}
+				c.Name = name
+				return s.UpdateConversation(rest[:i], c)
+			}
+			return nil
+		},
+		Done: func(m *Model) tea.Cmd {
+			if err := agents.Rename(key, key, name); err != nil {
+				m.err = err
+			}
+			m.refresh()
+			return nil
+		},
+	})
+}
+
+// keepSkill turns a skill's open session into a conversation of the scope it
+// runs in, without closing it: the agent continues a session only in the
+// folder where it started.
+func keepSkill(s *store.Store, key, title string, run skillRun) Effect {
+	where := "the global conversations"
+	if run.workspace != "" {
+		where = "the conversations of " + run.workspace
+		if w, err := s.Workspace(run.workspace); err == nil {
+			where = "the conversations of " + w.Name
+		}
+	}
+	var c store.Conversation
+	return Ask(Form{
+		Title:  "Keep " + title + " in " + where,
+		Fields: []string{"Name"},
+		Values: []string{title},
+		Submit: func(v []string, _ io.Reader, _ io.Writer) (err error) {
+			c, err = s.KeepConversation(run.workspace, v[0], run.agent, run.session, run.started)
+			return err
+		},
+		Done: func(m *Model) tea.Cmd {
+			to := conversationKey(run.workspace, c.ID)
+			if err := agents.Rename(key, to, c.Name); err != nil {
+				m.err = err
+			}
+			delete(skillRuns, key)
+			if i := slices.Index(runningOrder, key); i >= 0 {
+				runningOrder[i] = to
+			}
+			m.refresh()
+			return nil
+		},
+	})
 }
 
 type sessionJob struct {
@@ -152,7 +236,15 @@ func skillItems(s *store.Store, workspace string) []Item {
 		}
 		run := func(args string) Effect {
 			return openSession(key, title, func(io.Reader, io.Writer) (*exec.Cmd, error) {
-				return launch.RunSkill(s, workspace, k, args)
+				run := skillRun{workspace: workspace, agent: k.Agent.ID, started: time.Now()}
+				if k.Agent.ID == "claude" {
+					run.session = store.NewUUID()
+				}
+				cmd, err := launch.RunSkill(s, workspace, k, args, run.session)
+				if err == nil {
+					skillRuns[key] = run
+				}
+				return cmd, err
 			})
 		}
 		enter := run("")

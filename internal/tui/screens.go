@@ -50,7 +50,7 @@ func Home(s *store.Store) (Screen, error) {
 		}}})
 	}
 	// These appear only when there is something in them.
-	if open := runningItems(); len(open) > 0 {
+	if open := runningItems(s); len(open) > 0 {
 		screen.Sections = append(screen.Sections, Section{Title: "Running agents", Items: open,
 			Reorder: func(ids []string) error { runningOrder = ids; return nil }})
 	}

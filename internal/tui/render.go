@@ -219,6 +219,9 @@ func (m *Model) shortcuts() [][2]string {
 		if item.Toggle != nil {
 			keys = append([][2]string{{"space", "select"}}, keys...)
 		}
+		for _, a := range item.Keys {
+			keys = append(keys, [2]string{a.Key, a.Label})
+		}
 	}
 	for _, a := range m.screen.Actions {
 		keys = append(keys, [2]string{a.Key, a.Label})
@@ -557,6 +560,9 @@ func (m *Model) keysView(width int) []string {
 		}
 		if selected.Preview != nil {
 			item = append(item, [2]string{"v", "preview"})
+		}
+		for _, a := range selected.Keys {
+			item = append(item, [2]string{a.Key, a.Label})
 		}
 		if selected.Remove != nil {
 			item = append(item, [2]string{"d", "remove"})

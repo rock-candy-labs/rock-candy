@@ -91,12 +91,22 @@ func TestAgentSkillsAreListedAndRun(t *testing.T) {
 	s := &store.Store{Root: t.TempDir()}
 	for i, c := range [][2]string{{"", "$deploy"}, {" 42 ", "/review 42"}} {
 		args, want := c[0], c[1]
-		cmd, err := RunSkill(s, "", got[i], args)
+		cmd, err := RunSkill(s, "", got[i], args, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !slices.Contains(cmd.Args, want) {
 			t.Errorf("args = %q, want %q", cmd.Args, want)
 		}
+	}
+	cmd, err := RunSkill(s, "", got[1], "", "abc") // Claude Code takes the session id
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.Index(cmd.Args, "--session-id"); i < 0 || cmd.Args[i+1] != "abc" {
+		t.Errorf("args = %q, want the session id", cmd.Args)
+	}
+	if cmd, _ := RunSkill(s, "", got[0], "", "abc"); slices.Contains(cmd.Args, "--session-id") {
+		t.Errorf("codex args = %q", cmd.Args)
 	}
 }
