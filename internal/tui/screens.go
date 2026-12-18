@@ -245,6 +245,8 @@ func Workspace(id string) View {
 			var read Effect
 			if strings.HasPrefix(l.Target, "docs/") {
 				read = readOrBrowse(filepath.Join(s.ScopeDir(id), filepath.FromSlash(l.Target)))
+			} else if strings.HasPrefix(l.Target, "http://") || strings.HasPrefix(l.Target, "https://") {
+				read = openInBrowser(l.Target)
 			}
 			links = append(links, Item{
 				Label: l.Title, Detail: l.Target, Enter: read,

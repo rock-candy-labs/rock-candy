@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
 	"github.com/GuilhermeCaruso/rock-candy/internal/store"
@@ -779,4 +780,32 @@ func TestMoveTasksInTheList(t *testing.T) {
 	if got := order(m); !strings.HasSuffix(got, moved) {
 		t.Errorf("esc did not put it back: %s", got)
 	}
+}
+
+func TestLinksOpenInTheBrowser(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddLink("one", "Card", "https://example.com/card/1"); err != nil {
+		t.Fatal(err)
+	}
+	got := filepath.Join(t.TempDir(), "opened")
+	fake := filepath.Join(t.TempDir(), "browser")
+	os.WriteFile(fake, []byte("#!/bin/sh\necho \"$1\" > "+got+"\n"), 0o700)
+	defer func(old string) { browser = old }(browser)
+	browser = fake
+
+	m := New(s, Workspace("one"))
+	press(m, "/", "Card", "enter")
+	for range 50 {
+		if data, err := os.ReadFile(got); err == nil {
+			if strings.TrimSpace(string(data)) != "https://example.com/card/1" {
+				t.Errorf("opened %q", data)
+			}
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the browser was not opened")
 }
