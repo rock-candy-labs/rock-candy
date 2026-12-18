@@ -36,7 +36,7 @@ func Home(s *store.Store) (Screen, error) {
 	}
 	var wItems []Item
 	for _, w := range workspaces {
-		wItems = append(wItems, Item{Label: w.Name, Detail: count(len(w.Projects), "project"), Enter: Open(Workspace(w.ID)),
+		wItems = append(wItems, Item{Label: w.Name, Detail: count(len(w.Projects), "project"), Session: agentKey(w.ID), Enter: Open(Workspace(w.ID)),
 			Remove: confirm("Delete "+w.Name+" with its tasks, documents, tools and knowledge? Repositories stay.", func() error { return s.RemoveWorkspace(w.ID) })})
 	}
 	// Until the person answers, offer to stop the agents' folder questions.
@@ -47,7 +47,10 @@ func Home(s *store.Store) (Screen, error) {
 			Remove: confirm("Keep the agents asking? g on this screen changes it later.", func() error { return s.SetTrust(false) }),
 		}}})
 	}
-	// These two appear only when there is something in them.
+	// These appear only when there is something in them.
+	if open := runningItems(); len(open) > 0 {
+		screen.Sections = append(screen.Sections, Section{Title: "Running agents", Items: open})
+	}
 	if len(inbox) > 0 {
 		screen.Sections = append(screen.Sections, Section{Title: "Needs you", Items: inbox})
 	}
@@ -66,7 +69,7 @@ func Home(s *store.Store) (Screen, error) {
 	)
 	screen.Actions = []Action{
 		{"c", "new task", pickWorkspace(workspaces, func(id string) Effect { return newTask(s, id) })},
-		{"a", "agent", agentEffect(workspaceAgent(s, ""))},
+		{"a", "agent", workspaceAgentKey(s, "")},
 		{"n", "new workspace", Ask(Form{
 			Title:  "New workspace",
 			Fields: []string{"Name", "Description (optional)"},
@@ -244,7 +247,7 @@ func Workspace(id string) View {
 		}
 		screen.Actions = []Action{
 			{"n", "new task", newTask(s, id)},
-			{"a", "agent", agentEffect(workspaceAgent(s, id))},
+			{"a", "agent", workspaceAgentKey(s, id)},
 		}
 		screen.More = []Group{{"Agent", []Action{
 			{"v", "preview agent context", workspacePreview(s, id)},

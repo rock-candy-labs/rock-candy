@@ -53,6 +53,7 @@ type Item struct {
 	Enter   Effect
 	Remove  Effect
 	Preview Effect // shows what Enter will do
+	Session string // the key of the agent session it opens, to show its state
 }
 
 type Action struct {
@@ -161,6 +162,7 @@ type frame struct {
 type Model struct {
 	searching     bool // typing a filter
 	keys          bool // showing every key of the screen
+	quitting      bool // asking to close the open agents
 	search        textinput.Model
 	store         *store.Store
 	stack         []frame
@@ -180,6 +182,7 @@ func New(s *store.Store, first View) *Model {
 }
 
 func Run(s *store.Store) error {
+	defer agents.CloseAll()
 	_, err := tea.NewProgram(New(s, Home), tea.WithAltScreen()).Run()
 	return err
 }
@@ -193,7 +196,7 @@ type edited struct {
 	err   error
 }
 
-func (m *Model) Init() tea.Cmd { return nil }
+func (m *Model) Init() tea.Cmd { return tea.Batch(tick(), listen()) }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -215,9 +218,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, form.Done(m)
 			}
 		}
+	case tickMsg: // drawing again shows the agents' states
+		return m, tick()
+	case sessionsChanged:
+		m.refresh()
+		return m, listen()
 	case tea.KeyMsg:
 		if msg.String() == "ctrl+c" {
-			return m, tea.Quit
+			if m.quitting { // a second ctrl+c does not ask
+				agents.CloseAll()
+				return m, tea.Quit
+			}
+			m.form = nil
+			return m, m.quit()
 		}
 		m.err = nil
 		if m.form != nil {
@@ -298,7 +311,7 @@ func (m *Model) screenKey(key string) tea.Cmd {
 	case "right":
 		m.column(false)
 	case "q":
-		return tea.Quit
+		return m.quit()
 	case "esc":
 		m.back()
 	case "up", "k":
@@ -367,7 +380,7 @@ func (m *Model) formKey(msg tea.KeyMsg) tea.Cmd {
 	}
 	switch msg.String() {
 	case "esc":
-		m.form = nil
+		m.form, m.quitting = nil, false
 		return nil
 	case "ctrl+s":
 		return m.submit()

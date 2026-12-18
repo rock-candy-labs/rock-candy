@@ -431,3 +431,39 @@ func TestOfferToTrustFoldersUntilAnswered(t *testing.T) {
 		t.Error("g did not turn trust off")
 	}
 }
+
+func TestOpenAgentsAreListedAndQuittingAsks(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.AddTask("one", "Limit loans", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Home)
+	press(m, "q") // nothing open: no question
+	if m.form != nil {
+		t.Fatal("asked to quit with no agent open")
+	}
+
+	if _, err := agents.Start(taskKey(task), task.Title, exec.Command("sleep", "30"), 80, 24); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agents.CloseAll)
+	m.refresh()
+	see(t, m, "Running agents")
+	see(t, m, "agent waiting")
+	see(t, m, "ctrl+] comes back")
+
+	press(m, "q")
+	see(t, m, "1 agent open. Quit and close them?")
+	press(m, "esc")
+	if agents.Get(taskKey(task)) == nil {
+		t.Fatal("cancelling closed the agent")
+	}
+
+	Open(Task("one", task.ID))(m) // one agent per task: the task offers to return
+	see(t, m, "Return to the agent")
+	see(t, m, "Close the agent")
+}

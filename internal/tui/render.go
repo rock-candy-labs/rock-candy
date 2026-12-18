@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/GuilhermeCaruso/rock-candy/internal/session"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -31,6 +32,10 @@ var (
 // state gives a detail its color and symbol, so the eye finds what needs work.
 func state(text string) (lipgloss.TerminalColor, string) {
 	switch {
+	case text == "agent working":
+		return accent, "◉ "
+	case text == "agent waiting":
+		return yellow, "◆ "
 	case text == "new":
 		return accent, "● "
 	case text == "current", text == "pushed", text == "analysis ready":
@@ -153,7 +158,10 @@ func (m *Model) shortcuts() [][2]string {
 	var keys [][2]string
 	if items := m.items(); len(items) > 0 {
 		item := items[m.stack[len(m.stack)-1].cursor]
-		if item.Enter != nil {
+		switch {
+		case item.Session != "" && agents.Get(item.Session) != nil:
+			keys = append(keys, [2]string{"enter", "open (" + session.DetachKey + " comes back)"})
+		case item.Enter != nil:
 			keys = append(keys, [2]string{"enter", "open"})
 		}
 		if item.Preview != nil {
@@ -296,6 +304,12 @@ func row(item Item, inner, labels int, selected bool) string {
 		mark = paint(lipgloss.NewStyle().Foreground(accent), "▌ ")
 		label = label.Bold(true)
 	}
+	// An open agent shows what it is doing, before the rest.
+	if item.Session != "" {
+		if s := agents.Get(item.Session); s != nil {
+			item.Detail = strings.TrimSuffix("agent "+s.State().String()+" · "+item.Detail, " · ")
+		}
+	}
 	text := ansi.Truncate(item.Label, labels, "…")
 	out := mark + paint(label, text+strings.Repeat(" ", labels-lipgloss.Width(text)))
 	if room := inner - 2 - labels - 2; item.Detail != "" && room > 0 {
@@ -429,7 +443,7 @@ func (m *Model) keysView(width int) []string {
 		groups = append(groups, group{g.Title, keys})
 	}
 	groups = append(groups, group{"Move", [][2]string{
-		{"↑↓ j k", "move"}, {"tab", "next panel"}, {"←→", "left or right column"}, {"/", "search"}, {"esc", "back"}, {"q", "quit"},
+		{session.DetachKey, "inside an agent: back here"}, {"↑↓ j k", "move"}, {"tab", "next panel"}, {"←→", "left or right column"}, {"/", "search"}, {"esc", "back"}, {"q", "quit"},
 	}})
 	// Each group is a block; the blocks fill two columns when there is room.
 	var blocks [][]string

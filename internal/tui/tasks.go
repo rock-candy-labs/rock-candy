@@ -25,7 +25,7 @@ func taskItems(s *store.Store, workspace string) ([]Item, error) {
 			detail = t.Workspace + " · " + detail
 		}
 		items = append(items, Item{
-			Label: t.Title, Detail: detail,
+			Label: t.Title, Detail: detail, Session: taskKey(t.Task),
 			Enter: Open(Task(t.Workspace, t.ID)), Remove: removeTask(s, t.Task),
 		})
 	}
@@ -104,16 +104,16 @@ func Task(workspace, id string) View {
 				Enter: Open(Impact(workspace, id, i)),
 			})
 		}
+		key := taskKey(t)
 		open := func(mode launch.Mode) Effect {
-			return agentEffect(func(a launch.Agent) Effect {
-				return Terminal(func(in io.Reader, out io.Writer) error {
+			return running(key, agentEffect(func(a launch.Agent) Effect {
+				return openSession(key, t.Title, func(in io.Reader, out io.Writer) (*exec.Cmd, error) {
 					if err := s.PrepareTask(t, in, out); err != nil {
-						return err
+						return nil, err
 					}
-					cmd, err := launch.Task(s, t, a, mode)
-					return runAgent(cmd, err, in, out)
+					return launch.Task(s, t, a, mode)
 				})
-			})
+			}))
 		}
 		item := func(label, detail string, mode launch.Mode) Item {
 			return Item{Label: label, Detail: detail, Enter: open(mode), Preview: agentEffect(func(a launch.Agent) Effect {
@@ -126,16 +126,19 @@ func Task(workspace, id string) View {
 			run = append(run, item(mode.Name, mode.Detail, mode))
 		}
 		if a, ok := launch.LastAgent(s, t); ok {
-			resume := Terminal(func(in io.Reader, out io.Writer) error {
-				cmd, err := launch.Resume(s, t, a)
-				return runAgent(cmd, err, in, out)
-			})
+			resume := openSession(key, t.Title, func(io.Reader, io.Writer) (*exec.Cmd, error) { return launch.Resume(s, t, a) })
 			run = append([]Item{{Label: "Resume the last conversation", Detail: "with " + a.Name, Enter: resume}}, run...)
 		}
 		run = append(run, item("Just open", "the agent has the context and waits for you", launch.Mode{}))
 		plan := filepath.Join(s.TaskDir(t), "plan.md")
 		if _, err := os.Stat(plan); err == nil {
 			run = append(run, Item{Label: "Read or edit the plan", Detail: plan, Enter: editFile(plan)})
+		}
+		if agents.Get(key) != nil { // one agent per task: go back to it
+			run = []Item{
+				{Label: "Return to the agent", Session: key, Enter: openSession(key, t.Title, nil)},
+				{Label: "Close the agent", Enter: closeSession(key, t.Title)},
+			}
 		}
 		screen.Sections = append(screen.Sections, Section{Title: "Run", Items: run})
 		screen.Sections = append(screen.Sections, Section{Title: "Projects", Side: true, Empty: "None yet. Press p to add the ones this task changes.", Items: projects})
@@ -296,11 +299,15 @@ func workspacePreview(s *store.Store, id string) Effect {
 
 func workspaceAgent(s *store.Store, id string) func(launch.Agent) Effect {
 	return func(a launch.Agent) Effect {
-		return Terminal(func(in io.Reader, out io.Writer) error {
-			cmd, err := launch.Workspace(s, id, a)
-			return runAgent(cmd, err, in, out)
+		return openSession(agentKey(id), agentTitle(s, id), func(io.Reader, io.Writer) (*exec.Cmd, error) {
+			return launch.Workspace(s, id, a)
 		})
 	}
+}
+
+// workspaceAgentKey is the a key: back to the agent when it is open.
+func workspaceAgentKey(s *store.Store, id string) Effect {
+	return running(agentKey(id), agentEffect(workspaceAgent(s, id)))
 }
 
 // runAgent takes the result of a launch function. A failed agent keeps its
