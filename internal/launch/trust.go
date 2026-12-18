@@ -18,7 +18,10 @@ import (
 // Agents ask to trust each folder they open. With trust on, Rock Candy writes
 // its folders to each agent's own settings before opening it:
 //   - Claude Code: permissions.additionalDirectories in ~/.claude/settings.json,
-//     with the data folder and each project's folder.
+//     with the data folder and each project's folder, which gives access; and
+//     hasTrustDialogAccepted in ~/.claude.json for each folder it opens or
+//     adds, which stops the question. Claude writes that file too, so only
+//     the missing marks are added, right before it opens.
 //   - Codex: a trusted project in ~/.codex/config.toml for each folder it
 //     opens in, such as a task's.
 // Only what Rock Candy added is recorded, and only that is removed later.
@@ -30,6 +33,18 @@ func claudeSettings() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".claude", "settings.json")
 }
+
+// claudeState is where Claude Code keeps, among much else, the trusted folders.
+func claudeState() string {
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return filepath.Join(dir, ".claude.json")
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude.json")
+}
+
+// claudeTrust is how the folders marked in ~/.claude.json are recorded.
+const claudeTrust = "claude-trust"
 
 func codexConfig() string {
 	if dir := os.Getenv("CODEX_HOME"); dir != "" {
@@ -67,6 +82,24 @@ func EnableTrust(s *store.Store) error {
 func DisableTrust(s *store.Store) error {
 	if err := s.SetTrust(false); err != nil {
 		return err
+	}
+	if marked, err := s.Trusted(claudeTrust); err != nil {
+		return err
+	} else if len(marked) > 0 {
+		err := editClaudeTrust(func(projects map[string]any) bool {
+			for _, f := range marked {
+				if p, ok := projects[f].(map[string]any); ok {
+					p["hasTrustDialogAccepted"] = false
+				}
+			}
+			return true
+		})
+		if err != nil {
+			return err
+		}
+		if err := s.SetTrusted(claudeTrust, nil); err != nil {
+			return err
+		}
 	}
 	for _, a := range Agents {
 		added, err := s.Trusted(a.ID)
@@ -135,6 +168,9 @@ func allow(s *store.Store, a Agent, dir string, dirs []string) error {
 			}
 			return have
 		})
+		if err == nil {
+			err = markClaude(s, append([]string{dir}, dirs...))
+		}
 	case "codex":
 		// Codex trusts the folder it opens in.
 		err = editCodex(func(text string) string {
@@ -152,6 +188,68 @@ func allow(s *store.Store, a Agent, dir string, dirs []string) error {
 		return err
 	}
 	return s.SetTrusted(a.ID, append(added, wrote...))
+}
+
+// markClaude marks folders as trusted in ~/.claude.json, as accepting
+// Claude's question would, and records the ones it changed.
+func markClaude(s *store.Store, folders []string) error {
+	var marked []string
+	err := editClaudeTrust(func(projects map[string]any) bool {
+		for _, f := range folders {
+			if info, err := os.Stat(f); err != nil || !info.IsDir() {
+				continue
+			}
+			p, _ := projects[f].(map[string]any)
+			if p == nil {
+				p = map[string]any{}
+				projects[f] = p
+			}
+			if p["hasTrustDialogAccepted"] != true && !slices.Contains(marked, f) {
+				p["hasTrustDialogAccepted"] = true
+				marked = append(marked, f)
+			}
+		}
+		return len(marked) > 0
+	})
+	if err != nil || len(marked) == 0 {
+		return err
+	}
+	before, err := s.Trusted(claudeTrust)
+	if err != nil {
+		return err
+	}
+	return s.SetTrusted(claudeTrust, append(before, marked...))
+}
+
+// editClaudeTrust changes the projects of ~/.claude.json and keeps the rest,
+// numbers included, as they are. change reports whether it changed anything.
+func editClaudeTrust(change func(projects map[string]any) bool) error {
+	path := claudeState()
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	state := map[string]any{}
+	if len(bytes.TrimSpace(data)) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.UseNumber()
+		if err := dec.Decode(&state); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	projects, _ := state["projects"].(map[string]any)
+	if projects == nil {
+		projects = map[string]any{}
+	}
+	if !change(projects) {
+		return nil
+	}
+	state["projects"] = projects
+	out, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return err
+	}
+	return replace(path, append(out, '\n'))
 }
 
 func inside(path, root string) bool {

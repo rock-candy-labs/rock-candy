@@ -282,13 +282,42 @@ func section(s Section, width, cursor int) (lines []string, selected int) {
 	if details > 2 {
 		labels = min(labels, max(inner-4-details, (inner-2)*11/20))
 	}
-	for i, item := range s.Items {
+	// A section with a height shows a window of its items, around the cursor.
+	start, end := 0, len(s.Items)
+	if s.Max > 0 && len(s.Items) > s.Max {
+		if cursor >= 0 && cursor < len(s.Items) {
+			start = min(max(cursor-s.Max/2, 0), len(s.Items)-s.Max)
+		}
+		end = start + s.Max
+	}
+	for i := start; i < end; i++ {
 		if i == cursor {
 			selected = len(rows) + 1 // after the top border
 		}
-		rows = append(rows, row(item, inner, labels, i == cursor))
+		rows = append(rows, row(s.Items[i], inner, labels, i == cursor))
 	}
-	return box(s.Title, len(s.Items), rows, width, selected >= 0), selected
+	lines = box(s.Title, len(s.Items), rows, width, selected >= 0)
+	if hidden := []string{}; start > 0 || end < len(s.Items) {
+		if start > 0 {
+			hidden = append(hidden, fmt.Sprintf("↑ %d", start))
+		}
+		if end < len(s.Items) {
+			hidden = append(hidden, fmt.Sprintf("↓ %d more", len(s.Items)-end))
+		}
+		lines[len(lines)-1] = bottom(strings.Join(hidden, " · "), width, selected >= 0)
+	}
+	return lines, selected
+}
+
+// bottom is a box's lower border with a note on the right, such as how many
+// items are out of view.
+func bottom(note string, width int, active bool) string {
+	border := lipgloss.NewStyle().Foreground(line)
+	if active {
+		border = border.Foreground(accent)
+	}
+	note = " " + note + " "
+	return border.Render("╰"+strings.Repeat("─", max(width-lipgloss.Width(note)-4, 0))) + dimStyle.Render(note) + border.Render("─╯")
 }
 
 func row(item Item, inner, labels int, selected bool) string {

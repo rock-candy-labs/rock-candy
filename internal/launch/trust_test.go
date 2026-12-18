@@ -33,6 +33,7 @@ func fakeAgents(t *testing.T) (claude, codex string) {
 		}
 	}
 	write(claude, `{"theme": "dark", "permissions": {"additionalDirectories": ["/mine"], "allow": ["Bash(ls)"]}}`)
+	write(claudeState(), `{"userID": 12345678901234567890, "projects": {"/mine": {"hasTrustDialogAccepted": true, "lastCost": 0.5}}}`)
 	write(codex, "model = \"o3\"\n")
 	return claude, codex
 }
@@ -80,6 +81,16 @@ func TestTrustAddsOnlyRockCandyFoldersAndRemovesThem(t *testing.T) {
 		}
 	}
 
+	state := read(t, claudeState())
+	for _, want := range []string{"12345678901234567890", `"lastCost": 0.5`, `"` + repo + `": {`, `"` + s.Root + `": {`} {
+		if !strings.Contains(state, want) {
+			t.Errorf("~/.claude.json misses %s:\n%s", want, state)
+		}
+	}
+	if strings.Count(state, `"hasTrustDialogAccepted": true`) != 3 {
+		t.Errorf("trusted folders in ~/.claude.json:\n%s", state)
+	}
+
 	// Each folder Codex opens in is trusted once.
 	dir := s.ScopeDir(w.ID)
 	for range 2 {
@@ -100,6 +111,10 @@ func TestTrustAddsOnlyRockCandyFoldersAndRemovesThem(t *testing.T) {
 	}
 	if got := read(t, codex); got != "model = \"o3\"\n" {
 		t.Errorf("codex config after turning off:\n%q", got)
+	}
+	// Only the folder that was already trusted stays trusted.
+	if state := read(t, claudeState()); strings.Count(state, `"hasTrustDialogAccepted": true`) != 1 || !strings.Contains(state, "12345678901234567890") {
+		t.Errorf("~/.claude.json after turning off:\n%s", state)
 	}
 }
 

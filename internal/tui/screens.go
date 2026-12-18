@@ -22,7 +22,7 @@ func Home(s *store.Store) (Screen, error) {
 	if err != nil {
 		return screen, err
 	}
-	tools, err := s.Tools("")
+	globalTools, err := toolItems(s, "")
 	if err != nil {
 		return screen, err
 	}
@@ -62,10 +62,8 @@ func Home(s *store.Store) (Screen, error) {
 	}
 	screen.Sections = append(screen.Sections,
 		Section{Title: "Workspaces", Side: true, Empty: "None yet. Press n to create one.", Items: wItems},
-		Section{Title: "Registered", Side: true, Items: []Item{
-			{Label: "Projects", Detail: count(len(projects), "project"), Enter: Open(Projects)},
-			{Label: "Global tools", Detail: count(len(tools), "tool"), Enter: Open(GlobalTools)},
-		}},
+		Section{Title: "Projects", Side: true, Max: 6, Empty: "None yet. Press p to register one.", Items: projectItems(s, projects, workspaces)},
+		Section{Title: "Global tools", Side: true, Max: 4, Empty: "None yet. Press t to add one.", Items: globalTools},
 	)
 	screen.Actions = []Action{
 		{"c", "new task", pickWorkspace(workspaces, func(id string) Effect { return newTask(s, id) })},
@@ -106,6 +104,13 @@ func Projects(s *store.Store) (Screen, error) {
 		return screen, err
 	}
 	workspaces, err := s.Workspaces()
+	screen.Sections = []Section{{Title: "Registered", Empty: "None yet. Press p to register one.", Items: projectItems(s, projects, workspaces)}}
+	screen.Actions = []Action{{"p", "register project", registerProject(s)}}
+	return screen, err
+}
+
+// projectItems shows each project with the workspaces that use it.
+func projectItems(s *store.Store, projects []store.Project, workspaces []store.Workspace) []Item {
 	used := map[string][]string{}
 	for _, w := range workspaces {
 		for _, id := range w.Projects {
@@ -118,9 +123,7 @@ func Projects(s *store.Store) (Screen, error) {
 		items = append(items, Item{Label: p.Name, Detail: used, Enter: Open(Project(p.ID)),
 			Remove: confirm("Unregister "+p.Name+" and delete its knowledge? The repository folder stays.", func() error { return s.RemoveProject(p.ID) })})
 	}
-	screen.Sections = []Section{{Title: "Registered", Empty: "None yet. Press p to register one.", Items: items}}
-	screen.Actions = []Action{{"p", "register project", registerProject(s)}}
-	return screen, err
+	return items
 }
 
 // GlobalTools lists the tools available in every workspace.
@@ -135,8 +138,8 @@ func GlobalTools(s *store.Store) (Screen, error) {
 // trustForm explains what trusting the folders does before turning it on.
 func trustForm(s *store.Store) Effect {
 	return Ask(Form{
-		Title: "Add ~/.rock-candy and your projects to Claude Code's settings.json, and trust in Codex's config.toml each folder it opens? " +
-			"Their settings and hooks then run without asking. Turning it off removes only what was added.",
+		Title: "Trust ~/.rock-candy and your projects in Claude Code (settings.json and ~/.claude.json) and in Codex (config.toml), " +
+			"as each folder an agent opens? Their settings and hooks then run without asking. Turning it off undoes only what was added.",
 		Submit: func([]string, io.Reader, io.Writer) error { return launch.EnableTrust(s) },
 	})
 }

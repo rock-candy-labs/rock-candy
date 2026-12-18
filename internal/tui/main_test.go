@@ -27,6 +27,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("PATH", strings.Join(paths, string(os.PathListSeparator)))
 	os.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(dir, "claude"))
 	os.Setenv("CODEX_HOME", filepath.Join(dir, "codex"))
+	os.Setenv("ROCK_CANDY_BELL", "off")
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

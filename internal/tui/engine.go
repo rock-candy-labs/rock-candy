@@ -39,6 +39,8 @@ type Section struct {
 	Items []Item
 	// Side puts the section in the left column when the window is wide.
 	Side bool
+	// Max, when set, is how many items show at once; the rest scroll.
+	Max int
 }
 
 // Group gathers related actions in the list of all keys.
@@ -588,7 +590,7 @@ func (m *Model) sections() []Section {
 			}
 		}
 		if len(items) > 0 {
-			out = append(out, Section{Title: s.Title, Items: items, Side: s.Side})
+			out = append(out, Section{Title: s.Title, Items: items, Side: s.Side, Max: s.Max})
 		}
 	}
 	if len(out) == 0 {

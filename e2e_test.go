@@ -35,7 +35,7 @@ done
 `
 	os.WriteFile(dir+"/bin/claude", []byte(agent), 0o700)
 	env := append(os.Environ(), "ROCK_CANDY_HOME="+dir+"/home", "CLAUDE_CONFIG_DIR="+dir+"/claude",
-		"PATH="+dir+"/bin:/usr/bin:/bin", "TERM=xterm-256color")
+		"PATH="+dir+"/bin:/usr/bin:/bin", "TERM=xterm-256color", "ROCK_CANDY_BELL=terminal")
 	cli := func(args ...string) {
 		c := exec.Command(bin, args...)
 		c.Env = env

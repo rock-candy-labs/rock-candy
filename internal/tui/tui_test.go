@@ -354,7 +354,7 @@ func TestSearchFiltersAnyList(t *testing.T) {
 	see(t, m, "One")
 }
 
-func TestHomeListsRecentTasksAndKeepsRegistriesApart(t *testing.T) {
+func TestHomeListsRecentTasksAndProjects(t *testing.T) {
 	s := &store.Store{Root: t.TempDir()}
 	repo := filepath.Join(t.TempDir(), "auth")
 	if err := exec.Command("git", "init", "-q", repo).Run(); err != nil {
@@ -371,13 +371,12 @@ func TestHomeListsRecentTasksAndKeepsRegistriesApart(t *testing.T) {
 	}
 	m := New(s, Home)
 	see(t, m, "one · ● new · just now")
-	see(t, m, "Projects      1 project")
+	see(t, m, "auth  in no workspace") // projects by name, with their workspaces
 	if strings.Contains(m.View(), repo) {
-		t.Error("the home screen lists the projects")
+		t.Error("the home screen shows the project's folder")
 	}
-	press(m, "down", "down", "enter")
-	see(t, m, "Projects")
-	see(t, m, "auth  in no workspace")
+	press(m, "down", "down", "enter") // task, workspace, then the project
+	see(t, m, "Used in")
 }
 
 func TestDescriptionTakesSeveralLines(t *testing.T) {

@@ -18,7 +18,7 @@ import (
 // agents holds the agents open in this Rock Candy. They close with it.
 var agents = func() *session.Manager {
 	m := session.NewManager()
-	m.Bell = func() { os.Stdout.WriteString("\a") }
+	m.Bell = bell
 	return m
 }()
 
