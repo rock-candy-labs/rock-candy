@@ -56,6 +56,7 @@ type Item struct {
 	Remove  Effect
 	Preview Effect // shows what Enter will do
 	Session string // the key of the agent session it opens, to show its state
+	Toggle  Effect // space: marks or unmarks it, in lists to choose several
 }
 
 type Action struct {
@@ -276,6 +277,9 @@ func (m *Model) searchKey(msg tea.KeyMsg) tea.Cmd {
 		return m.screenKey(msg.String())
 	case "enter":
 		m.searching = false
+		if slices.ContainsFunc(m.items(), func(i Item) bool { return i.Toggle != nil }) {
+			return nil // in lists to choose from, enter keeps the filter to choose with
+		}
 		return m.screenKey("enter")
 	}
 	var cmd tea.Cmd
@@ -327,6 +331,8 @@ func (m *Model) screenKey(key string) tea.Cmd {
 	case "pgdown", " ":
 		if m.screen.Text != "" {
 			top.cursor = max(min(top.cursor+m.height/2, len(m.textLines())-1), 0)
+		} else if key == " " && len(items) > 0 {
+			effect = items[top.cursor].Toggle
 		}
 	case "pgup":
 		top.cursor = max(top.cursor-m.height/2, 0)

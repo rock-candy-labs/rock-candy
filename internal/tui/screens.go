@@ -259,12 +259,7 @@ func Workspace(id string) View {
 			{"e", "edit instructions", editInstructions(s, id)},
 		}}, {"Add", []Action{
 			{"p", "add project", Open(PickProject(id))},
-			{"l", "add link", Ask(Form{
-				Title:    "Add a link or document",
-				Fields:   []string{"Address or file", "Title (optional)"},
-				Complete: completeFiles(0),
-				Submit:   func(v []string, _ io.Reader, _ io.Writer) error { return s.AddLink(id, v[1], v[0]) },
-			})},
+			{"l", "add links, documents or several at once", addToWorkspace(s, id)},
 			{"t", "add tool", Open(NewTool(id))},
 			{"o", "documentation folders", docsForm(s, id)},
 		}}, {"Workspace", []Action{

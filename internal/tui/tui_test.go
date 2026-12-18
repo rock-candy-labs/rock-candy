@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -465,4 +466,59 @@ func TestOpenAgentsAreListedAndQuittingAsks(t *testing.T) {
 	Open(Task("one", task.ID))(m) // one agent per task: the task offers to return
 	see(t, m, "Return to the agent")
 	see(t, m, "Close the agent")
+}
+
+func TestAddSeveralFromAFolder(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for _, f := range []string{"README.md", "plan.md", "notes.txt", "sub/README.md"} {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, f)), 0o700)
+		os.WriteFile(filepath.Join(dir, f), []byte(f), 0o600)
+	}
+	if err := exec.Command("git", "init", "-q", filepath.Join(dir, "api")).Run(); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Workspace("one"))
+	press(m, "l")
+	see(t, m, "A link")
+	see(t, m, "One file")
+	press(m, "down", "down", "enter", dir, "enter")
+	see(t, m, "[ ] plan.md")
+	see(t, m, "repository · becomes a project")
+	see(t, m, "sub/")
+
+	press(m, "/", "md", "enter", "a", "esc") // choose every match, then show all
+	see(t, m, "[x] README.md")
+	see(t, m, "[x] plan.md")
+	see(t, m, "[ ] notes.txt")
+	press(m, "/", "api", "enter", " ", "esc") // space marks the repository
+	see(t, m, "[x] api")
+	see(t, m, "3 selected")
+	see(t, m, "s add 3 selected")
+
+	press(m, "/", "sub", "enter") // only a folder matches: enter goes into it
+	see(t, m, "[ ] README.md")
+	press(m, "down", " ") // past ..
+	see(t, m, "4 selected")
+
+	var out strings.Builder
+	addChosen(s, "one", []string{filepath.Join(dir, "README.md"), filepath.Join(dir, "plan.md"), filepath.Join(dir, "api"),
+		filepath.Join(dir, "sub", "README.md"), filepath.Join(dir, "plan.md")}, strings.NewReader(""), &out)
+	if !strings.Contains(out.String(), "Added 3 documents and 1 project; skipped 1.") {
+		t.Errorf("summary:\n%s", out.String())
+	}
+	w, _ := s.Workspace("one")
+	var targets []string
+	for _, l := range w.Links {
+		targets = append(targets, l.Target)
+	}
+	if !slices.Equal(targets, []string{"docs/README.md", "docs/plan.md", "docs/sub-README.md"}) {
+		t.Errorf("documents = %v", targets)
+	}
+	if len(w.Projects) != 1 {
+		t.Errorf("projects = %v", w.Projects)
+	}
 }

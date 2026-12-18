@@ -241,7 +241,16 @@ func (s *Store) AddLink(workspace, title, target string) error {
 		if info, err := os.Stat(original); err != nil || !info.Mode().IsRegular() {
 			return fmt.Errorf("%s is neither an http(s) address nor an existing file", original)
 		}
-		target = "docs/" + filepath.Base(original)
+		l, err := s.local()
+		if err != nil {
+			return err
+		}
+		for key, from := range l.Documents {
+			if from == original && strings.HasPrefix(key, w.ID+"/") && slices.ContainsFunc(w.Links, func(k Link) bool { return w.ID+"/"+k.Target == key }) {
+				return fmt.Errorf("%s is already in the workspace", filepath.Base(original))
+			}
+		}
+		target = docName(w, original)
 	}
 	if title = strings.TrimSpace(title); title == "" {
 		title = strings.TrimPrefix(target, "docs/")
@@ -262,6 +271,23 @@ func (s *Store) AddLink(workspace, title, target string) error {
 		w.Links = append(w.Links, Link{Title: title, Target: target})
 		return nil
 	})
+}
+
+// docName names a document's copy after the file; when the name is taken, the
+// folder it came from goes in front, then a number.
+func docName(w Workspace, original string) string {
+	taken := func(name string) bool {
+		return slices.ContainsFunc(w.Links, func(l Link) bool { return l.Target == "docs/"+name })
+	}
+	name := filepath.Base(original)
+	if !taken(name) {
+		return "docs/" + name
+	}
+	name = filepath.Base(filepath.Dir(original)) + "-" + name
+	for i, base := 2, name; taken(name); i++ {
+		name = fmt.Sprintf("%d-%s", i, base)
+	}
+	return "docs/" + name
 }
 
 // RemoveLink also deletes the workspace's copy of a document, not the original.
