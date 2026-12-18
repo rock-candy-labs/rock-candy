@@ -32,6 +32,9 @@ func Read(path string) View {
 		}
 		screen.Text = string(data)
 		if ext := strings.ToLower(filepath.Ext(path)); ext == ".md" || ext == ".markdown" {
+			if found := diagrams(screen.Text); len(found) > 0 {
+				screen.Actions = append(screen.Actions, Action{"o", "open diagrams", openDiagrams(path, found)})
+			}
 			screen.Text = markdown(screen.Text)
 		}
 		if strings.TrimSpace(screen.Text) == "" {

@@ -21,12 +21,19 @@ var (
 // window's width.
 func markdown(text string) string {
 	var out []string
-	code := false
+	code, diagram := false, false
 	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
 		switch {
+		case !code && isMermaid(trimmed):
+			code, diagram = true, true
+			out = append(out, mdTitle.Render("╭─ mermaid diagram · press o to see it in the browser"))
+			continue
 		case strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~"):
-			code = !code
+			if diagram {
+				out = append(out, mdTitle.Render("╰─"))
+			}
+			code, diagram = !code, false
 			continue
 		case code:
 			out = append(out, "    "+mdCode.Render(line))
@@ -67,4 +74,33 @@ func inline(line string) string {
 		return mdHead.Render(strings.Trim(m, "*_"))
 	})
 	return mdLink.ReplaceAllString(line, "$1 "+dimStyle.Render("($2)"))
+}
+
+func isMermaid(fence string) bool {
+	return strings.HasPrefix(fence, "```mermaid") || strings.HasPrefix(fence, "~~~mermaid")
+}
+
+// diagram is a mermaid block and the title of the part it is in.
+type diagram struct{ title, code string }
+
+// diagrams finds a document's mermaid blocks.
+func diagrams(text string) []diagram {
+	var found []diagram
+	var current *diagram
+	title := ""
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case current != nil && (strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")):
+			found = append(found, *current)
+			current = nil
+		case current != nil:
+			current.code += line + "\n"
+		case isMermaid(trimmed):
+			current = &diagram{title: title}
+		case strings.HasPrefix(trimmed, "#"):
+			title = strings.TrimSpace(strings.TrimLeft(trimmed, "#"))
+		}
+	}
+	return found
 }

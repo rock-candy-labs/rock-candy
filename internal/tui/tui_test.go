@@ -809,3 +809,43 @@ func TestLinksOpenInTheBrowser(t *testing.T) {
 	}
 	t.Fatal("the browser was not opened")
 }
+
+func TestMermaidOpensInTheBrowser(t *testing.T) {
+	doc := filepath.Join(t.TempDir(), "flow.md")
+	os.WriteFile(doc, []byte("# Flow\n\n## Checkout\n\n```mermaid\ngraph LR\n  a --> b<script>\n```\n\nAfter.\n"), 0o600)
+	got := filepath.Join(t.TempDir(), "opened")
+	fake := filepath.Join(t.TempDir(), "browser")
+	os.WriteFile(fake, []byte("#!/bin/sh\necho \"$1\" > "+got+"\n"), 0o700)
+	defer func(old string) { browser = old }(browser)
+	browser = fake
+
+	m := New(&store.Store{Root: t.TempDir()}, Read(doc))
+	see(t, m, "mermaid diagram · press o to see it in the browser")
+	see(t, m, "graph LR")
+	see(t, m, "o open diagrams")
+	press(m, "o")
+	var page string
+	for range 50 {
+		if data, err := os.ReadFile(got); err == nil {
+			page = strings.TrimSpace(string(data))
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	html, err := os.ReadFile(page)
+	if err != nil {
+		t.Fatalf("page %q: %v", page, err)
+	}
+	for _, want := range []string{"<h2>Checkout</h2>", `<pre class="mermaid">graph LR`, "b&lt;script&gt;", "mermaid.initialize"} {
+		if !strings.Contains(string(html), want) {
+			t.Errorf("page lacks %q:\n%s", want, html)
+		}
+	}
+	os.Remove(page)
+
+	plain := filepath.Join(t.TempDir(), "plain.md")
+	os.WriteFile(plain, []byte("# No diagrams\n"), 0o600)
+	if strings.Contains(New(&store.Store{Root: t.TempDir()}, Read(plain)).View(), "open diagrams") {
+		t.Error("offered diagrams in a document without them")
+	}
+}
