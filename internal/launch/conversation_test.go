@@ -79,3 +79,20 @@ func TestCodexConversationIsFoundInItsSessions(t *testing.T) {
 		t.Errorf("found %q, args %q", c.Session, cmd.Args)
 	}
 }
+
+func TestEditorPrefersItsOwnVariable(t *testing.T) {
+	t.Setenv("ROCK_CANDY_EDITOR", "mine --wait")
+	t.Setenv("VISUAL", "theirs")
+	t.Setenv("EDITOR", "other")
+	cmd, err := Editor("a.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cmd.Args[2]; got != `mine --wait "$@"` {
+		t.Errorf("command = %q", got)
+	}
+	t.Setenv("ROCK_CANDY_EDITOR", "")
+	if cmd, _ := Editor("a.md"); cmd.Args[2] != `theirs "$@"` {
+		t.Errorf("without it: %q", cmd.Args[2])
+	}
+}

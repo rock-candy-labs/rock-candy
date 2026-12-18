@@ -3,6 +3,7 @@ package launch
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -81,17 +82,14 @@ func agentPrompt(t store.Tool, values []string) string {
 
 // Editor opens files in $VISUAL, $EDITOR or a common editor.
 func Editor(files ...string) (*exec.Cmd, error) {
-	editor := os.Getenv("VISUAL")
-	if editor == "" {
-		editor = os.Getenv("EDITOR")
-	}
+	editor := cmp.Or(os.Getenv("ROCK_CANDY_EDITOR"), os.Getenv("VISUAL"), os.Getenv("EDITOR"))
 	for _, name := range []string{"nano", "vim", "vi"} {
 		if _, err := exec.LookPath(name); editor == "" && err == nil {
 			editor = name
 		}
 	}
 	if editor == "" {
-		return nil, errors.New("set the EDITOR variable to your editor")
+		return nil, errors.New("set ROCK_CANDY_EDITOR, or EDITOR, to your editor")
 	}
 	// The variable may hold arguments, as in "code --wait".
 	return exec.Command("sh", append([]string{"-c", editor + ` "$@"`, "sh"}, files...)...), nil
