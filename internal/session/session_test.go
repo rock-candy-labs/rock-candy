@@ -100,6 +100,21 @@ func TestOldOutputLeavesItsModes(t *testing.T) {
 	}
 }
 
+func TestSwitchKey(t *testing.T) {
+	for input, want := range map[string]int{
+		"ab\x1c":        2,
+		"\x1b[92;5u":    0,
+		"x\x1b[92;5:1u": 1,
+	} {
+		if got, how := exitAt([]byte(input)); got != want || how != Switched {
+			t.Errorf("exitAt(%q) = %d %v, want %d switched", input, got, how, want)
+		}
+	}
+	if _, how := exitAt([]byte("\x1d")); how != Detached {
+		t.Error("ctrl+] switches")
+	}
+}
+
 func TestDetachKey(t *testing.T) {
 	for input, want := range map[string]int{
 		"ab\x1d":           2,
@@ -110,7 +125,7 @@ func TestDetachKey(t *testing.T) {
 		"plain text\r":     -1,
 		"\x1b[93:125;5u..": 0,
 	} {
-		if got := detachAt([]byte(input)); got != want {
+		if got, _ := exitAt([]byte(input)); got != want {
 			t.Errorf("detachAt(%q) = %d, want %d", input, got, want)
 		}
 	}

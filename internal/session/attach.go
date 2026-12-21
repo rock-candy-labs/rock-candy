@@ -12,20 +12,37 @@ import (
 	"github.com/muesli/cancelreader"
 )
 
-// DetachKey returns from an agent to Rock Candy. Neither Claude Code nor
-// Codex uses it.
-const DetachKey = "ctrl+]"
+// DetachKey returns from an agent to Rock Candy, and SwitchKey to the list of
+// open agents, to go to another. Neither Claude Code nor Codex uses them.
+const (
+	DetachKey = "ctrl+]"
+	SwitchKey = "ctrl+\\"
+)
 
-// The key arrives as a byte, or encoded by the kitty keyboard protocol when the
-// agent turned it on (a press, never a release).
-var detachSequence = regexp.MustCompile(`\x1d|\x1b\[93(:[0-9]*)*;5(:1)?u`)
+// Exit is how the person left a session.
+type Exit int
 
-// detachAt returns where the detach key starts in the input, or -1.
-func detachAt(data []byte) int {
-	if loc := detachSequence.FindIndex(data); loc != nil {
-		return loc[0]
+const (
+	Detached Exit = iota // the detach key
+	Switched             // the switch key
+	Closed               // the agent closed
+)
+
+// The keys arrive as a byte, or encoded by the kitty keyboard protocol when the
+// agent turned it on (a press, never a release): ] is 93 and \ is 92.
+var exitSequence = regexp.MustCompile(`[\x1c\x1d]|\x1b\[9[23](:[0-9]*)*;5(:1)?u`)
+
+// exitAt returns where a key that leaves starts in the input, or -1, and which
+// one it is.
+func exitAt(data []byte) (int, Exit) {
+	loc := exitSequence.FindIndex(data)
+	if loc == nil {
+		return -1, Detached
 	}
-	return -1
+	if k := data[loc[0]:loc[1]]; k[0] == 0x1c || len(k) > 3 && k[3] == '2' {
+		return loc[0], Switched
+	}
+	return loc[0], Detached
 }
 
 // clean is what a session's output starts from: the main screen, empty, with
@@ -43,18 +60,18 @@ const reset = "\x1b[0m\x1b[r\x1b[?1049l\x1b[?25h" +
 const settle = 150 * time.Millisecond
 
 // Show gives the terminal to the session until the person presses the detach
-// key or the agent closes. It reports whether the agent closed.
-func (s *Session) Show(in, out *os.File) (closed bool, err error) {
+// or the switch key, or the agent closes. It reports which.
+func (s *Session) Show(in, out *os.File) (exit Exit, err error) {
 	state, err := term.MakeRaw(in.Fd())
 	if err != nil {
-		return false, err
+		return Detached, err
 	}
 	defer term.Restore(in.Fd(), state)
 	s.resize(out)
 
 	reader, err := cancelreader.NewReader(in)
 	if err != nil {
-		return false, err
+		return Detached, err
 	}
 	input, stop := make(chan []byte), make(chan struct{})
 	finished := make(chan struct{})
@@ -91,7 +108,7 @@ func (s *Session) Show(in, out *os.File) (closed bool, err error) {
 		s.mu.Lock()
 		s.live = nil
 		s.mu.Unlock()
-		if closed { // keep its last words on the screen
+		if exit == Closed { // keep its last words on the screen
 			out.WriteString(reset + "\r\n")
 		} else {
 			out.WriteString(reset + "\x1b[H\x1b[2J")
@@ -108,15 +125,15 @@ func (s *Session) Show(in, out *os.File) (closed bool, err error) {
 			if time.Since(shown) < settle {
 				continue
 			}
-			if i := detachAt(data); i >= 0 {
+			if i, how := exitAt(data); i >= 0 {
 				s.pty.Write(data[:i])
-				return false, nil
+				return how, nil
 			}
 			s.pty.Write(data)
 		case <-winch:
 			s.resize(out)
 		case <-s.done:
-			return true, nil
+			return Closed, nil
 		}
 	}
 }

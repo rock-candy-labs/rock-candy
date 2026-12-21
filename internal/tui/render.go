@@ -209,7 +209,7 @@ func (m *Model) shortcuts() [][2]string {
 		item := items[m.stack[len(m.stack)-1].cursor]
 		switch {
 		case item.Session != "" && agents.Get(item.Session) != nil:
-			keys = append(keys, [2]string{"enter", "open (" + session.DetachKey + " comes back)"})
+			keys = append(keys, [2]string{"enter", "open (" + session.DetachKey + " comes back, " + session.SwitchKey + " switches)"})
 		case item.Enter != nil:
 			keys = append(keys, [2]string{"enter", "open"})
 		}
@@ -592,7 +592,7 @@ func (m *Model) keysView(width int) []string {
 		groups = append(groups, group{g.Title, keys})
 	}
 	groups = append(groups, group{"Move", [][2]string{
-		{session.DetachKey, "inside an agent: back here"}, {"↑↓ j k", "move"}, {"tab", "next panel"}, {"←→", "left or right column"}, {"/", "search"}, {"esc", "back"}, {"q", "quit"},
+		{session.DetachKey, "inside an agent: back here"}, {session.SwitchKey, "inside an agent or here: switch agent"}, {"↑↓ j k", "move"}, {"tab", "next panel"}, {"←→", "left or right column"}, {"/", "search"}, {"esc", "back"}, {"q", "quit"},
 	}})
 	// Each group is a block; the blocks fill two columns when there is room.
 	var blocks [][]string

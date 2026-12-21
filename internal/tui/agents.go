@@ -32,7 +32,12 @@ func taskKey(t store.Task) string { return "task:" + t.Workspace + "/" + t.ID }
 func openSession(key, title string, start func(in io.Reader, out io.Writer) (*exec.Cmd, error)) Effect {
 	return func(*Model) tea.Cmd {
 		job := &sessionJob{key: key, title: title, start: start}
-		return tea.Exec(job, func(err error) tea.Msg { return submitted{err} })
+		return tea.Exec(job, func(err error) tea.Msg {
+			if job.exit == session.Switched {
+				return submitted{err: err, next: switchAgents(job.key)}
+			}
+			return submitted{err: err}
+		})
 	}
 }
 
@@ -151,6 +156,7 @@ type sessionJob struct {
 	start      func(io.Reader, io.Writer) (*exec.Cmd, error)
 	in         io.Reader
 	out        io.Writer
+	exit       session.Exit
 }
 
 func (j *sessionJob) SetStdin(r io.Reader)  { j.in = r }
@@ -183,12 +189,14 @@ func (j *sessionJob) Run() error {
 			return err
 		}
 	}
-	closed, err := s.Show(in, out)
+	showing(s.Key)
+	var err error
+	j.exit, err = s.Show(in, out)
 	if err != nil {
 		return err
 	}
 	// A failed agent keeps its output visible; a normal exit returns.
-	if closed && s.Err() != nil {
+	if j.exit == session.Closed && s.Err() != nil {
 		pause(in, out, fmt.Errorf("%s: %w", cmp.Or(s.Title, "agent"), s.Err()))
 	}
 	return nil

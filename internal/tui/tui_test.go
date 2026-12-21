@@ -20,7 +20,7 @@ import (
 
 // press sends keys and applies the result of submitted forms.
 func press(m *Model, keys ...string) {
-	special := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "down": tea.KeyDown, "up": tea.KeyUp, "tab": tea.KeyTab, "ctrl+s": tea.KeyCtrlS, "ctrl+u": tea.KeyCtrlU}
+	special := map[string]tea.KeyType{"enter": tea.KeyEnter, "esc": tea.KeyEsc, "down": tea.KeyDown, "up": tea.KeyUp, "tab": tea.KeyTab, "ctrl+s": tea.KeyCtrlS, "ctrl+u": tea.KeyCtrlU, "ctrl+\\": tea.KeyCtrlBackslash}
 	for _, k := range keys {
 		msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
 		if t, ok := special[k]; ok {
@@ -898,5 +898,41 @@ func TestKeepASkillAsAConversation(t *testing.T) {
 	press(m, "r", "ctrl+u", "Payments", "enter") // a conversation keeps its new name
 	if c, _ := s.Conversation("one", c.ID); c.Name != "Payments" {
 		t.Errorf("conversation name %q", c.Name)
+	}
+}
+
+func TestSwitchBetweenAgents(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	for _, k := range []string{"a", "b", "c"} {
+		if _, err := agents.Start("skill:/"+k, "Agent "+k, exec.Command("sleep", "30"), 80, 24); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(agents.CloseAll)
+	shown = nil
+	showing("skill:/a")
+	showing("skill:/c") // a, then c: leaving c offers a
+
+	m := New(s, Home)
+	see(t, m, "ctrl+\\ switches")
+	switchAgents("skill:/c")(m)
+	see(t, m, "Switch agent")
+	see(t, m, "▌ 1  Agent a")
+	see(t, m, "where you were")
+	press(m, "esc") // back to Rock Candy
+	if strings.Contains(m.View(), "Switch agent") {
+		t.Fatal("esc kept the list")
+	}
+
+	press(m, "ctrl+\\") // anywhere in Rock Candy
+	see(t, m, "Switch agent")
+	see(t, m, "▌ 3  Agent c") // the last one shown
+	see(t, m, "1  Agent a")
+	press(m, "ctrl+\\") // not twice
+	if len(m.stack) != 2 {
+		t.Errorf("stack = %d", len(m.stack))
+	}
+	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("2")}); cmd == nil || len(m.stack) != 1 {
+		t.Error("2 did not leave the list for the agent")
 	}
 }

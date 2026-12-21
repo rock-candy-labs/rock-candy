@@ -159,7 +159,7 @@ func Terminal(run func(in io.Reader, out io.Writer) error) Effect {
 }
 
 func execute(run func(io.Reader, io.Writer) error) tea.Cmd {
-	return tea.Exec(&terminalJob{run: run}, func(err error) tea.Msg { return submitted{err} })
+	return tea.Exec(&terminalJob{run: run}, func(err error) tea.Msg { return submitted{err: err} })
 }
 
 type frame struct {
@@ -254,7 +254,10 @@ func (m *Model) click(e tea.MouseEvent) tea.Cmd {
 	return nil
 }
 
-type submitted struct{ err error }
+type submitted struct {
+	err  error
+	next Effect // what comes after, as the switch list after an agent
+}
 
 // edited brings back a long field written in the editor.
 type edited struct {
@@ -296,6 +299,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			form := m.form
 			m.form = nil
 			m.refresh()
+			if msg.next != nil {
+				return m, msg.next(m)
+			}
 			if form != nil && form.Done != nil {
 				return m, form.Done(m)
 			}
@@ -317,6 +323,11 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.err = nil
 		if m.form != nil {
 			return m, m.formKey(msg)
+		}
+		if msg.String() == switchKey && !m.quitting && m.moving == nil {
+			if m.screen.Title != "Switch agent" {
+				return m, switchAgents("")(m)
+			}
 		}
 		if m.searching {
 			return m, m.searchKey(msg)
@@ -584,7 +595,7 @@ func (m *Model) submit() tea.Cmd {
 		return execute(func(in io.Reader, out io.Writer) error { return form.Submit(values, in, out) })
 	}
 	err := form.Submit(values, strings.NewReader(""), io.Discard)
-	return func() tea.Msg { return submitted{err} }
+	return func() tea.Msg { return submitted{err: err} }
 }
 
 func (m *Model) focus(i int) tea.Cmd {
