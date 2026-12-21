@@ -396,7 +396,7 @@ func TestHomeListsRecentTasksAndProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := New(s, Home)
-	see(t, m, "one · ● new · just now")
+	see(t, m, "one · new · just now")
 	see(t, m, "auth  in no workspace") // projects by name, with their workspaces
 	if strings.Contains(m.View(), repo) {
 		t.Error("the home screen shows the project's folder")

@@ -16,7 +16,7 @@ func TestTheme(t *testing.T) {
 		return out.String(), err
 	}
 	list, err := do()
-	if err != nil || !strings.Contains(list, "* candy") || !strings.Contains(list, "ocean") || !strings.Contains(list, "panel borders") {
+	if err != nil || !strings.Contains(list, "* candy") || !strings.Contains(list, "ocean") || !strings.Contains(list, "borders of the other panels") {
 		t.Fatalf("list:\n%s %v", list, err)
 	}
 	if _, err := do("ocean"); err != nil {
@@ -39,6 +39,19 @@ func TestTheme(t *testing.T) {
 		if _, err := do(bad...); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
+	}
+	// A color saved with the name it had up to v0.1.0 still counts.
+	if err := s.SetColor("yellow", store.Color{Light: "20", Dark: "21"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := do("waiting", "22", "dark"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := do("orange", "30"); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := do(); !strings.Contains(list, "changed: light 20, dark 22") || !strings.Contains(list, "changed: light 30, dark 30") {
+		t.Errorf("old names:\n%s", list)
 	}
 	if _, err := do("candy"); err != nil {
 		t.Fatal(err)

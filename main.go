@@ -614,6 +614,7 @@ func theme(s *store.Store, args []string, out io.Writer) error {
 	if err := tui.UseTheme(s); err != nil {
 		return err
 	}
+	colors = tui.Changed(colors)
 	switch {
 	case len(args) == 0:
 		fmt.Fprintln(out, "Themes:")
@@ -640,7 +641,7 @@ func theme(s *store.Store, args []string, out io.Writer) error {
 		}
 		return s.SetTheme(args[0])
 	}
-	name, value := args[0], args[1]
+	name, value := tui.ColorName(args[0]), args[1]
 	if !slices.Contains(tui.ColorNames, name) {
 		return fmt.Errorf("no color %q; change one of %s", name, strings.Join(tui.ColorNames, ", "))
 	}

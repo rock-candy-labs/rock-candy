@@ -8,60 +8,66 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 	"github.com/rock-candy-labs/rock-candy/internal/session"
 )
 
-// Colors adapt to light and dark terminals.
+// Colors adapt to light and dark terminals. A color on a state means a person
+// has to look, except for the quiet one of what is done.
 var (
-	accent    = lipgloss.AdaptiveColor{Light: "162", Dark: "212"}
-	soft      = lipgloss.AdaptiveColor{Light: "245", Dark: "243"}
-	line      = lipgloss.AdaptiveColor{Light: "250", Dark: "238"}
-	selection = lipgloss.AdaptiveColor{Light: "254", Dark: "236"}
-	green     = lipgloss.AdaptiveColor{Light: "28", Dark: "78"}
-	yellow    = lipgloss.AdaptiveColor{Light: "136", Dark: "221"}
-	orange    = lipgloss.AdaptiveColor{Light: "166", Dark: "209"}
-	red       = lipgloss.AdaptiveColor{Light: "160", Dark: "203"}
+	accent, muted, line, selection = base["accent"], base["muted"], base["line"], base["selection"]
+	waiting, warning, failed, done = base["waiting"], base["warning"], base["error"], base["done"]
 
-	brandStyle, titleStyle, headStyle, dimStyle, keyStyle, errStyle lipgloss.Style
+	brandStyle, headStyle, dimStyle, keyStyle, errStyle lipgloss.Style
 )
+
+// brand is the logo's color, the same in every theme.
+var brand = lipgloss.CompleteColor{TrueColor: "#B80F3C", ANSI256: "125"}
 
 func init() { styles() }
 
 // styles makes the styles from the colors, again when a theme changes them.
 func styles() {
-	brandStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.AdaptiveColor{Light: "15", Dark: "0"}).Background(accent).Padding(0, 1)
-	titleStyle = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	brandStyle = lipgloss.NewStyle().Bold(true)
+	if fewColors() {
+		brandStyle = brandStyle.Reverse(true)
+	} else {
+		brandStyle = brandStyle.Foreground(lipgloss.CompleteColor{TrueColor: "#FFFFFF", ANSI256: "15"}).Background(brand)
+	}
 	headStyle = lipgloss.NewStyle().Bold(true)
-	dimStyle = lipgloss.NewStyle().Foreground(soft)
-	keyStyle = lipgloss.NewStyle().Bold(true).Foreground(accent)
-	errStyle = lipgloss.NewStyle().Foreground(red)
-	mdTitle = lipgloss.NewStyle().Bold(true).Foreground(accent)
-	mdHead = lipgloss.NewStyle().Bold(true)
-	mdCode = lipgloss.NewStyle().Foreground(yellow)
-	mdQuote = lipgloss.NewStyle().Foreground(soft).Italic(true)
+	keyStyle = headStyle
+	dimStyle = lipgloss.NewStyle().Foreground(muted)
+	errStyle = lipgloss.NewStyle().Foreground(failed)
+	mdTitle = headStyle
+	mdPart = headStyle.Underline(true)
+	mdQuote = dimStyle.Italic(true)
 }
 
-// state gives a detail its color and symbol, so the eye finds what needs work.
-func state(text string) (lipgloss.TerminalColor, string) {
+// fewColors tells whether the terminal has only 16 colors, which it chooses
+// itself: grounds are then its own colors, reversed.
+func fewColors() bool { return lipgloss.ColorProfile() == termenv.ANSI }
+
+// state gives a detail its style and mark, so the eye finds what needs work.
+// A disc is about knowledge and fills as it is built; a sign is about work.
+func state(text string) (lipgloss.Style, string) {
+	plain := lipgloss.NewStyle()
 	switch {
-	case text == "agent working":
-		return accent, "◉ "
+	case text == "agent working", text == "analyzing":
+		return plain, "» "
 	case text == "agent waiting":
-		return yellow, "◆ "
-	case text == "new":
-		return accent, "● "
-	case text == "current", text == "pushed", text == "analysis ready":
-		return green, "✓ "
-	case text == "in progress", text == "uncommitted changes", text == "started",
-		text == "planned", text == "analyzing", text == "committed":
-		return yellow, "● "
-	case strings.Contains(text, "outdated"), strings.Contains(text, "not pushed"),
-		strings.Contains(text, "behind"):
-		return orange, "▲ "
-	case text == "not built", text == "not analyzed", text == "no changes":
-		return soft, "○ "
+		return plain.Foreground(waiting), "? "
+	case text == "not built":
+		return dimStyle, "○ "
+	case strings.Contains(text, "outdated"), strings.Contains(text, "behind"):
+		return plain.Foreground(warning), "◐ "
+	case text == "current":
+		return plain, "● "
+	case strings.Contains(text, "not pushed"):
+		return plain.Foreground(warning), "! "
+	case text == "pushed", text == "analysis ready":
+		return plain.Foreground(done), "✓ "
 	}
-	return nil, ""
+	return dimStyle, ""
 }
 
 const wideLayout = 100 // from this width, side sections get their own column, on the left
@@ -128,13 +134,13 @@ func (m *Model) header(width int) []string {
 	var crumbs []string
 	for i, f := range m.stack {
 		if i == len(m.stack)-1 {
-			crumbs = append(crumbs, titleStyle.Render(f.title))
+			crumbs = append(crumbs, headStyle.Render(f.title))
 		} else {
 			crumbs = append(crumbs, dimStyle.Render(f.title))
 		}
 	}
 	path := strings.Join(crumbs, dimStyle.Render(" › "))
-	lines := []string{brandStyle.Render("◆ rock candy") + "  " + path}
+	lines := []string{brandStyle.Render("( rock candy )") + "  " + path}
 	sub := m.screen.Subtitle
 	if m.form != nil {
 		sub = ""
@@ -422,7 +428,7 @@ func bottom(note string, width int, active bool) string {
 		border = border.Foreground(accent)
 	}
 	note = " " + note + " "
-	return border.Render("╰"+strings.Repeat("─", max(width-lipgloss.Width(note)-4, 0))) + dimStyle.Render(note) + border.Render("─╯")
+	return border.Render("└"+strings.Repeat("─", max(width-lipgloss.Width(note)-4, 0))) + dimStyle.Render(note) + border.Render("─┘")
 }
 
 // moving draws the selected row as the one being moved.
@@ -431,7 +437,11 @@ var moving bool
 func row(item Item, inner, labels int, selected bool) string {
 	paint := func(st lipgloss.Style, text string) string {
 		if selected {
-			st = st.Background(selection)
+			if fewColors() {
+				st = st.Reverse(true)
+			} else {
+				st = st.Background(selection)
+			}
 		}
 		return st.Render(text)
 	}
@@ -463,11 +473,7 @@ func detail(text string, room int, paint func(lipgloss.Style, string) string) st
 	var parts []string
 	used := 0
 	for _, part := range strings.Split(text, " · ") {
-		color, symbol := state(part)
-		st := dimStyle
-		if color != nil {
-			st = lipgloss.NewStyle().Foreground(color)
-		}
+		st, symbol := state(part)
 		part = symbol + part
 		gap := 0
 		if len(parts) > 0 {
@@ -486,28 +492,27 @@ func detail(text string, room int, paint func(lipgloss.Style, string) string) st
 	return strings.Join(parts, "")
 }
 
-// box draws rows inside a rounded border with the title on the top edge.
+// box draws rows inside a border with the title on the top edge.
 func box(title string, count int, rows []string, width int, active bool) []string {
 	border := lipgloss.NewStyle().Foreground(line)
-	name := headStyle
 	if active {
-		border, name = border.Foreground(accent), titleStyle
+		border = border.Foreground(accent)
 	}
 	inner := width - 4
-	top := border.Render("╭" + strings.Repeat("─", width-2) + "╮")
+	top := border.Render("┌" + strings.Repeat("─", width-2) + "┐")
 	if title != "" {
-		label := name.Render(ansi.Truncate(title, max(inner-8, 1), "…"))
+		label := headStyle.Render(ansi.Truncate(title, max(inner-8, 1), "…"))
 		if count > 0 {
 			label += dimStyle.Render(fmt.Sprintf(" · %d", count))
 		}
-		top = border.Render("╭─ ") + label + " " + border.Render(strings.Repeat("─", max(width-lipgloss.Width(label)-5, 0))+"╮")
+		top = border.Render("┌─ ") + label + " " + border.Render(strings.Repeat("─", max(width-lipgloss.Width(label)-5, 0))+"┐")
 	}
 	lines := []string{top}
 	for _, r := range rows {
 		r = ansi.Truncate(r, inner, "…")
 		lines = append(lines, border.Render("│ ")+r+strings.Repeat(" ", max(inner-lipgloss.Width(r), 0))+border.Render(" │"))
 	}
-	return append(lines, border.Render("╰"+strings.Repeat("─", width-2)+"╯"))
+	return append(lines, border.Render("└"+strings.Repeat("─", width-2)+"┘"))
 }
 
 func (m *Model) formView(width int) []string {

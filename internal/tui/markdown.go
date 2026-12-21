@@ -8,10 +8,9 @@ import (
 )
 
 var (
-	mdTitle, mdHead, mdCode, mdQuote lipgloss.Style // made in styles
+	mdTitle, mdPart, mdQuote lipgloss.Style // made in styles
 
 	mdBold   = regexp.MustCompile(`\*\*([^*]+)\*\*|__([^_]+)__`)
-	mdInline = regexp.MustCompile("`([^`]+)`")
 	mdLink   = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
 	mdBullet = regexp.MustCompile(`^(\s*)[-*+] `)
 )
@@ -27,16 +26,16 @@ func markdown(text string) string {
 		switch {
 		case !code && isMermaid(trimmed):
 			code, diagram = true, true
-			out = append(out, mdTitle.Render("╭─ mermaid diagram · press o to see it in the browser"))
+			out = append(out, mdTitle.Render("┌─ mermaid diagram · press o to see it in the browser"))
 			continue
 		case strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~"):
 			if diagram {
-				out = append(out, mdTitle.Render("╰─"))
+				out = append(out, mdTitle.Render("└─"))
 			}
 			code, diagram = !code, false
 			continue
 		case code:
-			out = append(out, "    "+mdCode.Render(line))
+			out = append(out, "    "+line)
 			continue
 		}
 		switch {
@@ -47,9 +46,9 @@ func markdown(text string) string {
 			level := len(trimmed) - len(strings.TrimLeft(trimmed, "#"))
 			title := strings.TrimSpace(trimmed[level:])
 			if level == 2 {
-				out = append(out, mdTitle.Render(inline(title)))
+				out = append(out, mdPart.Render(inline(title)))
 			} else {
-				out = append(out, mdHead.Render(inline(title)))
+				out = append(out, mdTitle.Render(inline(title)))
 			}
 		case strings.HasPrefix(trimmed, ">"):
 			out = append(out, mdQuote.Render("│ "+strings.TrimSpace(strings.TrimPrefix(trimmed, ">"))))
@@ -65,13 +64,10 @@ func markdown(text string) string {
 	return strings.Join(out, "\n")
 }
 
-// inline formats bold, code and links inside a line.
+// inline formats bold and links inside a line. Code keeps its backticks.
 func inline(line string) string {
-	line = mdInline.ReplaceAllStringFunc(line, func(m string) string {
-		return mdCode.Render(strings.Trim(m, "`"))
-	})
 	line = mdBold.ReplaceAllStringFunc(line, func(m string) string {
-		return mdHead.Render(strings.Trim(m, "*_"))
+		return mdTitle.Render(strings.Trim(m, "*_"))
 	})
 	return mdLink.ReplaceAllString(line, "$1 "+dimStyle.Render("($2)"))
 }
