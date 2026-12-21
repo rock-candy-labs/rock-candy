@@ -14,10 +14,10 @@ Run several coding agents at once, each with the right context. Rock Candy is a 
 It runs on Linux and macOS, and needs git and [Claude Code](https://claude.com/claude-code) or [Codex](https://github.com/openai/codex).
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/GuilhermeCaruso/rock-candy/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/rock-candy-labs/rock-candy/main/scripts/install.sh | sh
 ```
 
-It checks the download and installs it in `~/.local/bin`. Run it again to update. With Go, `go install github.com/GuilhermeCaruso/rock-candy@latest` works too, and the [releases](https://github.com/GuilhermeCaruso/rock-candy/releases) have the files.
+It checks the download and installs it in `~/.local/bin`. Run it again to update. With Go, `go install github.com/rock-candy-labs/rock-candy@latest` works too, and the [releases](https://github.com/rock-candy-labs/rock-candy/releases) have the files.
 
 ## First task
 
@@ -42,7 +42,7 @@ Press `?` on any screen to see its keys. To look around with fictional data firs
 
 The [guide](docs/guide.md) covers tasks, instructions, knowledge, tools and skills, documents, sync, sharing a workspace and colors.
 
-Rock Candy is new, and may change between versions. When you [report a problem](https://github.com/GuilhermeCaruso/rock-candy/issues), include the output of `rock-candy version`.
+Rock Candy is new, and may change between versions. When you [report a problem](https://github.com/rock-candy-labs/rock-candy/issues), include the output of `rock-candy version`.
 
 ## Code
 

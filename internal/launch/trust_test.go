@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 // fakeAgents puts claude and codex on the PATH and gives each a settings file

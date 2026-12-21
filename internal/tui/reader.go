@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 const readLimit = 1 << 20 // a longer file shows its beginning

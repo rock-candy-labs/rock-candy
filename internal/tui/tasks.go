@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rock-candy-labs/rock-candy/internal/launch"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 // taskItems lists open tasks, most recently active first, with their state.

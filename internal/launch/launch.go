@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 type Agent struct{ ID, Name string }

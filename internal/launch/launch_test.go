@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 func file(t *testing.T, name, content string) *string {

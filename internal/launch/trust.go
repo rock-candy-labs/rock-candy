@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 // Agents ask to trust each folder they open. With trust on, Rock Candy writes

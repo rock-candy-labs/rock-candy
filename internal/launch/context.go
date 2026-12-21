@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 // self is the command an agent uses to call Rock Candy back.

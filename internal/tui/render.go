@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/session"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/rock-candy-labs/rock-candy/internal/session"
 )
 
 // Colors adapt to light and dark terminals.

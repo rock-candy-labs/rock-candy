@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
-	"github.com/GuilhermeCaruso/rock-candy/internal/tui"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/tui"
 )
 
 func TestTheme(t *testing.T) {

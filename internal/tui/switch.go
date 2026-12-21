@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/session"
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rock-candy-labs/rock-candy/internal/session"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 // shown holds the keys of the agents shown, most recent first, so the switch

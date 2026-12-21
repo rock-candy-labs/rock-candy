@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 // OpenConversation opens a named conversation of a workspace, or the global

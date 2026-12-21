@@ -19,7 +19,7 @@ main() {
   esac
   command -v curl > /dev/null || fail "curl not found"
 
-  base=https://github.com/GuilhermeCaruso/rock-candy/releases
+  base=https://github.com/rock-candy-labs/rock-candy/releases
   if [ -n "${ROCK_CANDY_VERSION:-}" ]; then base=$base/download/$ROCK_CANDY_VERSION; else base=$base/latest/download; fi
   base=${ROCK_CANDY_RELEASE:-$base} # where the files are, to test this script
   bin=${ROCK_CANDY_BIN:-$HOME/.local/bin}

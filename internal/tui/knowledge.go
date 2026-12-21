@@ -4,8 +4,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/launch"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 func knowledgeItems(s *store.Store, c store.Scope, label string) []Item {

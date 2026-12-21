@@ -3,7 +3,7 @@ package tui
 import (
 	"slices"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 // ordered puts a list in the order the person chose. What was never moved,

@@ -14,9 +14,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
-	"github.com/GuilhermeCaruso/rock-candy/internal/tui"
+	"github.com/rock-candy-labs/rock-candy/internal/launch"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/tui"
 )
 
 const usage = `Usage: rock-candy opens the interface. Commands:

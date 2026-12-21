@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 // completePath suggests the entries of the folder being typed. Hidden ones

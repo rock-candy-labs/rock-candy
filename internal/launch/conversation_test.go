@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 func TestClaudeConversationStartsThenContinues(t *testing.T) {

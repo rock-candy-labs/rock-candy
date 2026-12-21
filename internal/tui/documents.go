@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 // addToWorkspace is the l key: a link, one file, or several things from a

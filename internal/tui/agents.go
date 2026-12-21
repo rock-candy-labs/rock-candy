@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/launch"
-	"github.com/GuilhermeCaruso/rock-candy/internal/session"
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/term"
+	"github.com/rock-candy-labs/rock-candy/internal/launch"
+	"github.com/rock-candy-labs/rock-candy/internal/session"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 // agents holds the agents open in this Rock Candy. They close with it.

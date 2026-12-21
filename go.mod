@@ -1,4 +1,4 @@
-module github.com/GuilhermeCaruso/rock-candy
+module github.com/rock-candy-labs/rock-candy
 
 go 1.24.6
 

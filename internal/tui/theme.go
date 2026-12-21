@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 // ColorNames are the colors a theme sets, in the order they are listed.

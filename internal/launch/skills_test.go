@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/GuilhermeCaruso/rock-candy/internal/store"
+	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
 func TestToolsWithPromptBecomeSkills(t *testing.T) {
