@@ -11,6 +11,8 @@ Run several coding agents at once, each with the right context. Rock Candy is a 
 
 ## Install
 
+> The first release is on its way. Until it is out, the command below finds nothing to download: use `go install github.com/rock-candy-labs/rock-candy@latest`.
+
 It runs on Linux and macOS, and needs git and [Claude Code](https://claude.com/claude-code) or [Codex](https://github.com/openai/codex).
 
 ```sh
