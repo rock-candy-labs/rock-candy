@@ -1,4 +1,9 @@
-# Rock Candy
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/lockup-dark.svg">
+    <img alt="Rock Candy" src="docs/lockup-light.svg" width="420">
+  </picture>
+</h1>
 
 **Your agents forget how your product works. Rock Candy remembers.**
 
@@ -58,4 +63,4 @@ Rock Candy is new, and may change between versions. When you [report a problem](
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The Rock Candy name and logo are not covered by it.
