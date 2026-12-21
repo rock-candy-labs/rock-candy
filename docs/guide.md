@@ -1,0 +1,108 @@
+# Guide
+
+Everything Rock Candy does, in detail. The [README](../README.md) has the installation and the first steps. In the interface, `?` lists every key of the screen; `rock-candy help` lists every command.
+
+## First steps
+
+1. Press `p` to register projects. A folder with several repositories inside registers them all. Press `n` to create a workspace.
+2. Open the workspace and press `p` to add projects, pressing enter on each one (or `r` there to register a new one straight into it), then `l` for documents and links.
+3. Press `/` on any list to search it. Enter opens the selected match. The mouse works too: a click selects, a click on the selected item opens it, and the wheel moves through lists and texts. Hold shift to select text in the terminal, or set `ROCK_CANDY_MOUSE=off`. Press `m` on a task, project, conversation or running agent to move it in its list with the arrows; enter keeps the place and esc puts it back. New ones come first, and the order is synced, except for running agents.
+4. Open each project and build its knowledge base, then build the workspace's.
+5. Press `n` in the workspace, or `c` on the home screen, to create a task. Add its projects with `p` and choose how to run it.
+
+Press `a` on the home screen or in a workspace to start a named conversation, to ask questions and plan without a task. Conversations stay listed, on this machine, until you remove them with `d`; enter goes back to one while it is open and continues it after it closed, even after Rock Candy did. Claude Code takes the conversation's id from Rock Candy; for Codex, Rock Candy finds it in Codex's own records. Press `?` on any screen to see every key.
+
+## Several agents at once
+
+Agents open inside Rock Candy, each in a terminal of its own, so several stay open at once. Press `ctrl+]` in an agent to come back with it still running, or `ctrl+\` to switch to another: it lists the open agents, numbered, with the one used before selected, so `ctrl+\` then enter goes back and forth between two, and a number goes straight to one. `ctrl+\` works anywhere in Rock Candy too. The home screen lists the running agents, and tasks and workspaces show whether theirs is working or waiting. Opening it again brings back its screen and history. When an agent in the background stops working or closes, Rock Candy plays the system's sound (`afplay`, `pw-play`, `paplay` or `canberra-gtk-play`), or rings the terminal bell when there is none. `ROCK_CANDY_BELL=terminal` always rings the bell, and `ROCK_CANDY_BELL=off` stays silent. Agents close with Rock Candy, which asks before quitting. Linux and macOS only.
+
+## Agents asking to trust each folder
+
+Claude Code and Codex ask to trust each folder they open, and Rock Candy opens many: each repository and each new task. The home screen offers to stop this, or run `rock-candy trust on`. Rock Candy then adds its data folder and your projects to `permissions.additionalDirectories` in `~/.claude/settings.json` and marks each folder Claude opens or adds as trusted in `~/.claude.json`, as accepting the question would; it marks as trusted in `~/.codex/config.toml` each folder Codex opens in. Projects and tasks created later are added when an agent opens on them. Trusted folders run their own agent settings and hooks without asking, so leave it off for repositories you do not know. `rock-candy trust off`, or `g` on the home screen, removes only what Rock Candy added.
+
+## Tasks
+
+A task needs only a title. Describe it in your own words, point to a card or document, or both. Then choose what you expect from the agent this time:
+
+- **Plan:** writes `plan.md` in the task's folder and changes no code. You can edit the plan before executing.
+- **Plan and execute:** writes the plan and works on it.
+- **Execute:** goes straight to work, following `plan.md` if it exists.
+- **Just open:** has the same context and waits for you.
+- **Resume the last conversation:** appears once the task was opened, and continues where you left off with the same agent, with the context brought up to date.
+
+Press `v` on any of them, or on the home and workspace screens, to see the command, the request and the full context before running. Your instructions still apply to all of them. Leaving the agent returns to Rock Candy, and you can open the task again at any time.
+
+The home screen lists the open tasks of every workspace, the most recently active first, with their state read from git: new, planned, in progress (uncommitted changes), commits not pushed, or pushed. `rock-candy task recent` prints the same list. Projects and global tools have their own screens, so the home screen stays short.
+
+Each project of a task gets a git worktree on the branch `task/<name>`, created from the remote's main branch, so tasks never share a working folder. Ignored files such as `.env` do not come along; set a setup command in the project to copy them:
+
+```sh
+rock-candy project setup my-project 'cp "$ROCK_CANDY_SOURCE/.env" . && npm install'
+```
+
+Archiving removes clean worktrees only. Branches and unsaved changes stay. Press `h` in the workspace to reopen an archived task, or `d` on a task to delete it. Deleting refuses while there are unsaved changes.
+
+If a task changes a project that another workspace uses, the task shows a possible impact. You choose to analyze it in the background with a read-only agent, signal it to the other workspace, or ignore it.
+
+## Instructions
+
+Press `e` to write standards and the routine for the start, middle and end of a task, such as creating a card, opening the pull request and moving the card. Workspace instructions add to the global ones. The agent follows them with its own tools and MCP servers.
+
+## Knowledge
+
+Repositories often have their own documentation for agents. Rock Candy looks for `AGENTS.md`, `CLAUDE.md`, `docs` and `knowledge` in each one. Press `o` on the home screen to add names used across your company, or in a workspace to add names used only there, such as `handbook` or `*/knowledge`. The lists add up. What is found is pointed to in every session, and a knowledge base built for the project refers to it instead of repeating it. When that documentation is good, skip the project's base: the workspace's base can be built from the documentation alone.
+
+A base is a short `index.md` plus small files by subject, with size limits that are checked when it is saved. Agents receive the workspace's index and open the rest only when needed. A base records the commit it was built from, shows when it is outdated and is updated from what changed. Press `f` in a project or workspace to fetch the remotes, since the status only knows what was already fetched.
+
+When an agent finds that the code depends on a repository the workspace does not have, it suggests adding it, with where it saw the dependency. Approving clones and registers it if needed, and adds it to the workspace.
+
+When you teach something, the agent suggests it as a learning. It waits on the home screen until you approve it for a project, a workspace or everything.
+
+## Tools
+
+A tool is a reusable routine, global or of one workspace:
+
+- **script:** runs in the terminal and receives the parameters in order (`$1`, `$2`...)
+- **prompt:** opens the agent on a routine
+- **prompt + script:** the agent follows the routine and uses the script
+
+A tool with a prompt is also a skill: each time an agent opens, Rock Candy writes it to `.claude/skills` and `.agents/skills` in the agent's folder, so Claude Code (`/name`) and Codex (`$name`) offer it by name. Edit it in Rock Candy; the written copies are replaced.
+
+The home and workspace screens also list your agents' own skills, from `~/.claude/skills` and `~/.agents/skills`. Enter opens an agent with that screen's context already running the skill, asking first for arguments when the skill takes them. On the home screen, press `r` on a running agent to rename it, and `w` on a skill's to keep it as a conversation, without closing it: it joins the conversations of the workspace it runs in, or the global ones when it came from the home screen, since the agent continues a session only in the folder where it started.
+
+Files are copied into the tool's folder. If a script needs other files, copy them there too. A script runs in that folder, not in a repository: take a repository's path as a parameter. Every parameter is required and arrives as one argument, spaces included; there are no defaults. With a prompt, the values go to the agent as `name: value` lines instead. Do not store credentials in tools; take their path as a parameter.
+
+## Documents
+
+Enter on a link opens it in the default browser (`open` on macOS, `xdg-open` on Linux). Press enter on a document, a knowledge base or a project's docs to read them inside Rock Candy: markdown is formatted, `/` searches the text and `n` goes to the next match, `o` opens the document's mermaid diagrams in the browser, which draws them (only the drawing library comes from the internet), and `e` opens the file in your editor: `ROCK_CANDY_EDITOR`, otherwise `VISUAL` or `EDITOR`, otherwise nano, vim or vi. A graphical editor needs to wait for the file to close, as in `ROCK_CANDY_EDITOR="code --wait"`. Folders open as lists, without going above the folder that was opened. An agent updating a base may rewrite your edits there, so teach rules as learnings instead.
+
+Press `l` in a workspace to add a link, one file, or several at once. Several at once lists a folder: mark documents and repositories with space, or filter with `/` and press `a` to mark every match, move between folders with enter, then press `s`. Documents are added to the workspace and repositories become its projects. A document whose name is taken gets its folder's name in front, as in `sub-README.md`.
+
+Added documents are copied to the workspace's `docs` folder, and the copy is refreshed from the original on sync and export, so edit the original while it exists. Any other file in that folder, including those written by an agent, shows up by itself.
+
+## Another machine
+
+```sh
+rock-candy sync init git@github.com:you/state.git     # first time
+rock-candy sync                                       # sends, receives and clones what is missing
+rock-candy sync clone git@github.com:you/state.git    # on the new machine
+```
+
+Use a **private** repository. Task folders, clones and this machine's paths are not sent. To leave out more, add rules in the `.gitignore` format to `~/.rock-candy/ignore`, which is synced too; what was sent before leaves the repository on the next sync and stays on the machine. `rock-candy sync status` shows what the next sync sends and ignores.
+
+## Sharing a workspace
+
+```sh
+rock-candy workspace export my-product my-product.zip
+rock-candy workspace import my-product.zip
+```
+
+The file has everything in that workspace and its projects' registrations and knowledge. Global content, project setup commands and hidden files are left out. Review it for sensitive data before sending, and review instructions and tools before using what you receive. The other person needs access to the repositories.
+
+## Colors
+
+`rock-candy theme` lists the themes (candy, the default, forest, mono and ocean) and the colors they set. `rock-candy theme ocean` chooses one, and `rock-candy theme accent "#7aa2f7"` changes one color of it, as a 256-color code or `#rrggbb`; add `light` or `dark` to change it only for that kind of terminal. The choice stays on this machine. `NO_COLOR` turns colors off.
+
+## Data
+
+Everything is plain YAML and Markdown in `~/.rock-candy`, or in `$ROCK_CANDY_HOME`. When a later version changes the layout, an older one refuses to open or sync that data instead of damaging it, and asks to be updated: update Rock Candy on every machine that syncs. Temporary checkouts go to `/tmp/rock-candy`.

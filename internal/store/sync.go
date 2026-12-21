@@ -130,6 +130,9 @@ func (s *Store) SyncClone(remote string, in io.Reader, out io.Writer) error {
 	if err := os.Chmod(s.Root, 0o700); err != nil {
 		return err
 	}
+	if err := checkFolder(s.Root, "the data"); err != nil {
+		return err
+	}
 	return s.CloneMissing(nil, in, out)
 }
 
@@ -270,6 +273,11 @@ func (s *Store) Sync(in io.Reader, out io.Writer) error {
 		return err
 	}
 	if _, err := git(s.Root, "rev-parse", "--verify", "-q", "origin/"+branch); err == nil {
+		if format, err := git(s.Root, "show", "origin/"+branch+":"+formatFile); err == nil {
+			if err := checkFormat(format, "the synced data"); err != nil {
+				return err
+			}
+		}
 		if err := run("rebase", "-q", "origin/"+branch); err != nil {
 			files, _ := git(s.Root, "diff", "--name-only", "--diff-filter=U")
 			git(s.Root, "rebase", "--abort")

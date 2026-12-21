@@ -57,7 +57,7 @@ func TestBuildWorkspaceFromTheInterface(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 200}) // room for the whole path
 	press(m, "enter", "p", "enter", "esc")  // open workspace, pick the project, leave the picker
 	see(t, m, "Team q")
-	see(t, m, dir)
+	see(t, m, dir[:30]) // a long path is cut to fit
 
 	press(m, "enter") // open project
 	see(t, m, "Used in")

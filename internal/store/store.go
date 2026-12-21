@@ -62,7 +62,7 @@ func Open() (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{Root: root}, nil
+	return &Store{Root: root}, checkFolder(root, root)
 }
 
 // Slug turns a name into an id that is safe as a folder name.

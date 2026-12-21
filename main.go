@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -75,15 +77,43 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   sync clone <git address>                               restores on another machine
   sync status                                            what the next sync sends and ignores
 
+  version                                                this version and its data format
+
 A scope is global, workspace:<id> or project:<id>. Without --workspace, tool,
 agent and instructions are global. Commands that open an agent take
 --agent claude|codex. Data lives in ~/.rock-candy, or in $ROCK_CANDY_HOME.
 `
 
+// version is set when a release is built.
+var version string
+
+// versionText says what is needed to report a problem. Installed with go
+// install, the version comes from the module.
+func versionText() string {
+	v := version
+	if info, ok := debug.ReadBuildInfo(); ok && v == "" {
+		v = info.Main.Version
+	}
+	return fmt.Sprintf("rock-candy %s (%s/%s, data format %d)", cmp.Or(v, "(devel)"), runtime.GOOS, runtime.GOARCH, store.Format)
+}
+
 func main() {
+	// These work even when the data cannot be opened.
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "version", "--version":
+			fmt.Println(versionText())
+			return
+		case "help", "--help", "-h":
+			fmt.Print(usage)
+			return
+		}
+	}
 	s, err := store.Open()
 	if err == nil {
-		if len(os.Args) == 1 {
+		if _, missing := exec.LookPath("git"); missing != nil {
+			err = errors.New("git not found; install it to use Rock Candy")
+		} else if len(os.Args) == 1 {
 			err = tui.Run(s)
 		} else {
 			err = run(s, os.Args[1:], os.Stdin, os.Stdout)

@@ -12,10 +12,17 @@ import (
 // a temporary folder, and folders with an agent leave the PATH. A test that
 // needs an agent puts a fake one on the PATH.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "rock-candy-test")
+	// A folder with no links in its path, unlike macOS's own, since git answers
+	// with the real one.
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
 		panic(err)
 	}
+	dir, err := os.MkdirTemp(tmp, "rock-candy-test")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("TMPDIR", dir)
 	paths := slices.DeleteFunc(filepath.SplitList(os.Getenv("PATH")), func(p string) bool {
 		for _, agent := range []string{"claude", "codex"} {
 			if _, err := os.Stat(filepath.Join(p, agent)); err == nil {

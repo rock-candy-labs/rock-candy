@@ -13,11 +13,15 @@ import (
 )
 
 // A shared file is a zip with workspace/... and projects/<id>/..., laid out as
-// in the data folder. Repositories are not included, only their addresses.
+// in the data folder, and the data's format when it is not the first. Repositories are not included, only their addresses.
 
 // Export writes a workspace to a new file. It returns the projects that the
 // other person will not be able to clone, for lack of a git address.
 func (s *Store) Export(workspace, dest string) (file string, unclonable []string, err error) {
+	return s.export(workspace, dest, Format)
+}
+
+func (s *Store) export(workspace, dest string, format int) (file string, unclonable []string, err error) {
 	w, err := s.Workspace(workspace)
 	if err != nil {
 		return "", nil, err
@@ -49,6 +53,12 @@ func (s *Store) Export(workspace, dest string) (file string, unclonable []string
 		return "", nil, err
 	}
 	z := zip.NewWriter(f)
+	if format > 1 {
+		var out io.Writer
+		if out, err = z.Create(formatFile); err == nil {
+			_, err = fmt.Fprintln(out, format)
+		}
+	}
 	for prefix, dir := range folders {
 		if err == nil {
 			err = addFolder(z, prefix, dir)
@@ -109,6 +119,9 @@ func (s *Store) Import(file, name string) (Workspace, error) {
 	}
 	defer os.RemoveAll(tmp)
 	if err := unpack(file, tmp); err != nil {
+		return w, err
+	}
+	if err := checkFolder(tmp, filepath.Base(file)); err != nil {
 		return w, err
 	}
 	shared := filepath.Join(tmp, "workspace")
@@ -182,7 +195,7 @@ func unpack(file, dest string) error {
 	defer z.Close()
 	for _, f := range z.File {
 		top, _, _ := strings.Cut(f.Name, "/")
-		if !filepath.IsLocal(f.Name) || hidden(f.Name) || !f.Mode().IsRegular() || !slices.Contains([]string{"workspace", "projects"}, top) {
+		if !filepath.IsLocal(f.Name) || hidden(f.Name) || !f.Mode().IsRegular() || !slices.Contains([]string{"workspace", "projects", formatFile}, top) {
 			return fmt.Errorf("invalid workspace file: %q", f.Name)
 		}
 		path := filepath.Join(dest, f.Name)
