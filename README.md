@@ -1,13 +1,15 @@
 # Rock Candy
 
-Run several coding agents at once, each with the right context. Rock Candy is a terminal workbench for Claude Code and Codex: it groups your repositories, documents and routines into workspaces, gives each task its own git worktrees, and keeps every agent one key away.
+**Your agents forget how your product works. Rock Candy remembers.**
+
+Rock Candy is a terminal workbench for Claude Code and Codex. It gives every agent the context of your whole product: its repositories, documents, rules and what you taught before. Run several at once, each task in its own worktrees.
 
 ![The home screen, with two agents running and the open tasks of two workspaces](docs/home.png)
 
+- **Knowledge that lasts.** Short knowledge bases for each project, and for how the projects relate. They show when the code moved on, and what you teach an agent is kept once you approve it.
+- **The whole product, not one repository.** A workspace groups the repositories, documents, instructions and tools of a product. Each task gets a worktree and a branch in every project it touches, and shows when it may affect another workspace.
 - **Several agents, one terminal.** They keep running while you do something else. `ctrl+]` leaves an agent open and `ctrl+\` switches to another. A sound tells you when one stops.
-- **Tasks across repositories.** Each task gets a worktree and a branch in every project it touches, so tasks never share a working folder.
-- **Context without repeating yourself.** Agents start with the workspace's instructions, documents and a short knowledge base, which you can preview before running.
-- **Your data in plain files.** YAML and Markdown in `~/.rock-candy`, with optional sync through your own private git repository. Rock Candy has no server and no account.
+- **Your data in plain files.** YAML and Markdown in `~/.rock-candy`, with optional sync through your own private git repository. No server, no account and no telemetry.
 
 ## Install
 
