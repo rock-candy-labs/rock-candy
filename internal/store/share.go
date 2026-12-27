@@ -83,7 +83,7 @@ func addFolder(z *zip.Writer, prefix, dir string) error {
 		if err != nil {
 			return err
 		}
-		if rel == "AGENTS.md" || rel == "CLAUDE.md" || hidden(rel) {
+		if rel == "AGENTS.md" || rel == "CLAUDE.md" || rel == "GEMINI.md" || hidden(rel) {
 			return nil
 		}
 		header := &zip.FileHeader{Name: prefix + "/" + filepath.ToSlash(rel), Method: zip.Deflate}

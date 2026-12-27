@@ -19,22 +19,27 @@ import (
 // one: new the first time, continued afterwards. It returns the conversation
 // with what was learned, such as the id Codex gave it.
 func OpenConversation(s *store.Store, workspace string, c store.Conversation) (*exec.Cmd, store.Conversation, error) {
-	a, err := FindAgent(c.Agent)
+	a, err := FindAgent(s, c.Agent)
 	if err != nil {
 		return nil, c, err
 	}
-	cmd, err := withContext(s, a, workspace, "")
+	sp, err := specOf(s, a)
 	if err != nil {
 		return nil, c, err
 	}
-	var args []string
-	switch a.ID {
-	case "claude":
-		args = []string{"--session-id", c.Session}
-		if claudeHas(c.Session) {
-			args = []string{"--resume", c.Session}
+	var program []string // set when the agent has the conversation
+	isNew := sp.command
+	switch {
+	case len(sp.start) > 0:
+		if c.Session == "" {
+			c.Session = store.NewUUID()
 		}
-	case "codex":
+		if sp.has(c.Session) {
+			program = slices.Concat(sp.command, fill(sp.again, "{session}", c.Session))
+		} else {
+			isNew = slices.Concat(sp.command, fill(sp.start, "{session}", c.Session))
+		}
+	case a.ID == "codex":
 		if c.Session == "" {
 			others, err := s.Conversations(workspace)
 			if err != nil {
@@ -47,27 +52,44 @@ func OpenConversation(s *store.Store, workspace string, c store.Conversation) (*
 			c.Session = findCodex(s.ScopeDir(workspace), c.Created, taken)
 		}
 		if c.Session != "" {
-			args = []string{"resume", c.Session}
+			program = []string{"codex", "resume", c.Session}
 		}
 	}
+	content, err := Context(s, workspace, nil)
+	if err != nil {
+		return nil, c, err
+	}
+	notes := s.ConversationCopy(workspace, c.ID)
+	var extra []string
+	if !readable(a) {
+		if err := os.MkdirAll(filepath.Dir(notes), 0o700); err != nil {
+			return nil, c, err
+		}
+		content += notesRule(notes, "the conversation \""+c.Name+"\"")
+		extra = []string{filepath.Dir(notes)}
+	}
+	prompt := ""
+	if program == nil {
+		// It may continue one that another agent had or, with an agent that
+		// cannot go back to a conversation, its own notes about it.
+		var files []string
+		for _, f := range []string{notes, s.ConversationStart(workspace, c.ID)} {
+			if isFile(f) {
+				files = append(files, f)
+			}
+		}
+		if len(files) > 0 {
+			prompt, extra = handoffPrompt(files), []string{filepath.Dir(notes)}
+		}
+		content, prompt = sp.request(content, prompt)
+		program = isNew
+	}
+	cmd, err := open(s, a, workspace, s.ScopeDir(workspace), content, prompt, program, extra...)
+	if err != nil {
+		return nil, c, err
+	}
 	c.Used = time.Now()
-	cmd.Args = slices.Concat(cmd.Args[:1], args, cmd.Args[1:])
 	return cmd, c, nil
-}
-
-// claudeHas reports whether Claude Code keeps a conversation with this id, in
-// any folder's history.
-func claudeHas(id string) bool {
-	if id == "" {
-		return false
-	}
-	home, _ := os.UserHomeDir()
-	dir := filepath.Join(home, ".claude")
-	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
-		dir = d
-	}
-	found, _ := filepath.Glob(filepath.Join(dir, "projects", "*", id+".jsonl"))
-	return len(found) > 0
 }
 
 // startedAfter reads the start from the name, as in rollout-2025-01-02T15-04-05-<id>,

@@ -16,6 +16,34 @@ Press `a` on the home screen or in a workspace to start a named conversation, to
 
 Agents open inside Rock Candy, each in a terminal of its own, so several stay open at once. Press `ctrl+]` in an agent to come back with it still running, or `ctrl+\` to switch to another: it lists the open agents, numbered, with the one used before selected, so `ctrl+\` then enter goes back and forth between two, and a number goes straight to one. `ctrl+\` works anywhere in Rock Candy too. The home screen lists the running agents, and tasks and workspaces show whether theirs is working or waiting. Opening it again brings back its screen and history. When an agent in the background stops working or closes, Rock Candy plays the system's sound (`afplay`, `pw-play`, `paplay` or `canberra-gtk-play`), or rings the terminal bell when there is none. `ROCK_CANDY_BELL=terminal` always rings the bell, and `ROCK_CANDY_BELL=off` stays silent. Agents close with Rock Candy, which asks before quitting. Linux and macOS only.
 
+## Changing agents
+
+When a subscription ends, or another agent suits the work better, take the conversation along: choose **Continue with another agent** in a task, or press `w` on a named conversation. `rock-candy task continue <workspace> <task> --agent codex` does the same for a task. Rock Candy reads the conversation from the first agent's records on this machine, so it works without a subscription, and even after that agent is uninstalled.
+
+The new agent receives a text with what you both said, the files changed and the commands run, without their output. It checks the current state of the files, tells you where the work stopped and waits. The first conversation stays as it was, and you can still resume it. The text goes to the new agent's provider, including anything private you wrote in it.
+
+Rock Candy also saves this text when an agent closes, since Claude Code deletes old conversations, by default after 30 days. It is `conversation.md` in the task's folder, or a file in `~/.rock-candy/conversations`. It is never synced or exported.
+
+Rock Candy reads only Claude Code's records for now. It asks every other agent to keep short notes as it works, with decisions, progress and what is missing, in `handoff-<agent>.md` in the task's folder. Those notes are what the next agent receives, so they carry less than a whole conversation and depend on the agent writing them.
+
+## Using any agent
+
+Rock Candy knows how to open Claude Code, Codex, Grok Build (`grok`), OpenCode, Antigravity (`agy`) and Gemini CLI: install one and it shows up. Any other program that runs in a terminal works too. Press `b` on the home screen to add it, or run:
+
+```sh
+rock-candy agent add "My Agent" --command 'my-agent {prompt}' --resume 'my-agent --continue' --folders '--add-dir {dir}'
+```
+
+Only the name and the command are needed:
+
+- **Command:** opens the agent. `{prompt}` is where the request goes. Without it, the request goes into the context, and the agent starts when you send the first message.
+- **Resume:** continues the last conversation of the folder where it runs. Without it, tasks do not offer to resume with this agent.
+- **Folders:** gives access to one more folder, and is repeated for each one. Without it, the agent may ask before it reads the projects outside a task.
+
+No shell runs these commands, so variables and pipes do not work in them; point to a script for that. The list stays on this machine and is never synced.
+
+Every agent receives the same context, in `AGENTS.md`. Named conversations go back to the agent's own conversation with Claude Code, Codex and Grok Build; the others start again from their notes. Trusting folders, listing the agent's own skills and analyzing an impact work only with Claude Code and Codex.
+
 ## Agents asking to trust each folder
 
 Claude Code and Codex ask to trust each folder they open, and Rock Candy opens many: each repository and each new task. The home screen offers to stop this, or run `rock-candy trust on`. Rock Candy then adds its data folder and your projects to `permissions.additionalDirectories` in `~/.claude/settings.json` and marks each folder Claude opens or adds as trusted in `~/.claude.json`, as accepting the question would; it marks as trusted in `~/.codex/config.toml` each folder Codex opens in. Projects and tasks created later are added when an agent opens on them. Trusted folders run their own agent settings and hooks without asking, so leave it off for repositories you do not know. `rock-candy trust off`, or `g` on the home screen, removes only what Rock Candy added.
@@ -29,6 +57,7 @@ A task needs only a title. Describe it in your own words, point to a card or doc
 - **Execute:** goes straight to work, following `plan.md` if it exists.
 - **Just open:** has the same context and waits for you.
 - **Resume the last conversation:** appears once the task was opened, and continues where you left off with the same agent, with the context brought up to date.
+- **Continue with another agent:** takes the conversation to a different agent. See [Changing agents](#changing-agents).
 
 Press `v` on any of them, or on the home and workspace screens, to see the command, the request and the full context before running. Your instructions still apply to all of them. Leaving the agent returns to Rock Candy, and you can open the task again at any time.
 

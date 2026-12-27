@@ -24,8 +24,8 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("TMPDIR", dir)
 	paths := slices.DeleteFunc(filepath.SplitList(os.Getenv("PATH")), func(p string) bool {
-		for _, agent := range []string{"claude", "codex"} {
-			if _, err := os.Stat(filepath.Join(p, agent)); err == nil {
+		for _, agent := range Agents {
+			if _, err := os.Stat(filepath.Join(p, agent.ID)); err == nil {
 				return true
 			}
 		}
@@ -34,6 +34,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("PATH", strings.Join(paths, string(os.PathListSeparator)))
 	os.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(dir, "claude"))
 	os.Setenv("CODEX_HOME", filepath.Join(dir, "codex"))
+	os.Setenv("GROK_HOME", filepath.Join(dir, "grok"))
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

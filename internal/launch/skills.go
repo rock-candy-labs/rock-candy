@@ -112,7 +112,10 @@ func AgentSkills() []Skill {
 	}
 	places := map[string]string{"claude": filepath.Join(claude, "skills"), "codex": filepath.Join(home, ".agents", "skills")}
 	var skills []Skill
-	for _, a := range Installed() {
+	for _, a := range Agents {
+		if _, err := exec.LookPath(a.ID); err != nil || places[a.ID] == "" {
+			continue
+		}
 		entries, _ := os.ReadDir(places[a.ID])
 		for _, e := range entries {
 			if e.Name() == "synced" || strings.HasPrefix(e.Name(), ".") {

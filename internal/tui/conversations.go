@@ -3,6 +3,7 @@ package tui
 import (
 	"io"
 	"os/exec"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -23,12 +24,13 @@ func conversationItems(s *store.Store, workspace string) []Item {
 	for _, c := range list {
 		key := conversationKey(workspace, c.ID)
 		agent := c.Agent
-		if a, err := launch.FindAgent(c.Agent); err == nil {
+		if a, err := launch.FindAgent(s, c.Agent); err == nil {
 			agent = a.Name
 		}
 		items = append(items, Item{
 			ID: c.ID, Label: c.Name, Detail: agent + " · " + store.Ago(c.Used), Session: key,
 			Enter: openConversation(s, workspace, c.ID),
+			Keys:  continueKeys(s, workspace, c),
 			Remove: confirm("Remove "+c.Name+" from the list? The agent keeps its history.", func() error {
 				if open := agents.Get(key); open != nil {
 					open.Close()
@@ -38,6 +40,46 @@ func conversationItems(s *store.Store, workspace string) []Item {
 		})
 	}
 	return items
+}
+
+// continueKeys offers to take a conversation to another agent.
+func continueKeys(s *store.Store, workspace string, c store.Conversation) []Action {
+	from, ok := launch.ConversationSource(s, workspace, c)
+	if !ok {
+		return nil
+	}
+	return []Action{{"w", "continue with another agent", otherAgent(s, from, func(to launch.Agent) Effect {
+		return func(m *Model) tea.Cmd {
+			next, err := launch.ContinueConversation(s, workspace, c, to)
+			if err != nil {
+				m.err = err
+				return nil
+			}
+			m.refresh()
+			return openConversation(s, workspace, next.ID)(m)
+		}
+	})}}
+}
+
+// saveConversation keeps a copy of a task's or a named conversation when its
+// agent ends. A failure is not shown: the agent's own record remains, and is
+// read again when the conversation goes to another agent.
+func saveConversation(s *store.Store, key string) {
+	kind, rest, _ := strings.Cut(key, ":")
+	i := strings.LastIndex(rest, "/")
+	if i < 0 {
+		return
+	}
+	switch workspace, id := rest[:i], rest[i+1:]; kind {
+	case "task":
+		if t, err := s.Task(workspace, id); err == nil {
+			launch.SaveTask(s, t)
+		}
+	case "conversation":
+		if c, err := s.Conversation(workspace, id); err == nil {
+			launch.SaveConversation(s, workspace, c)
+		}
+	}
 }
 
 // openConversation goes back to an open conversation, or opens it: new the
@@ -69,7 +111,7 @@ func newConversation(s *store.Store, workspace string) Effect {
 			Fields: []string{"Name"},
 			Values: []string{name},
 			Submit: func(v []string, _ io.Reader, _ io.Writer) error { name = v[0]; return nil },
-			Done:   agentEffect(startConversation(s, workspace, func() string { return name })),
+			Done:   agentEffect(s, startConversation(s, workspace, func() string { return name })),
 		})(m)
 	}
 }
@@ -90,7 +132,7 @@ func startConversation(s *store.Store, workspace string, name func() string) fun
 
 // workspacePreview shows what a new conversation receives, and starts one.
 func workspacePreview(s *store.Store, id string) Effect {
-	return agentEffect(func(a launch.Agent) Effect {
+	return agentEffect(s, func(a launch.Agent) Effect {
 		return Preview("Agent with "+a.Name, func() (string, error) {
 			return launch.WorkspacePreview(s, id, a)
 		}, startConversation(s, id, func() string { return "Conversation " + time.Now().Format("2 Jan 15:04") })(a))

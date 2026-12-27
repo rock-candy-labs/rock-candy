@@ -41,6 +41,9 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   link add <workspace> <address|file> [--title T]
 
   agent [--workspace W]                                  opens an agent with context
+  agent list                                             the agents known and registered, and if installed
+  agent add <name> --command C [--resume R] [--folders F]   any program that runs in a terminal
+  agent remove <agent>
   trust [on|off]                                         lets agents open Rock Candy folders without asking
   theme [name | <color> <value> [light|dark]]            the interface's colors on this machine
   instructions [--workspace W]                           edits the instructions
@@ -53,6 +56,7 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   task start <workspace> <task> [--mode plan|both|execute]   default: both
   task open <workspace> <task>                           the agent waits for you
   task resume <workspace> <task>                         continues the last conversation
+  task continue <workspace> <task> --agent A             takes the last conversation to another agent
   task recent [<workspace>]                              open tasks, most recently active first
   task impact <workspace> <task> [<project> <workspace>] lists, or analyzes one
   task archive <workspace> <task>
@@ -81,7 +85,7 @@ const usage = `Usage: rock-candy opens the interface. Commands:
 
 A scope is global, workspace:<id> or project:<id>. Without --workspace, tool,
 agent and instructions are global. Commands that open an agent take
---agent claude|codex. Data lives in ~/.rock-candy, or in $ROCK_CANDY_HOME.
+--agent <id>, from agent list. Data lives in ~/.rock-candy, or in $ROCK_CANDY_HOME.
 `
 
 // version is set when a release is built.
@@ -138,6 +142,10 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 	from := flags.String("from", "", "")
 	commit := flags.String("commit", "", "")
 	why := flags.String("why", "", "")
+	program := store.Agent{}
+	flags.StringVar(&program.Command, "command", "", "")
+	flags.StringVar(&program.Resume, "resume", "", "")
+	flags.StringVar(&program.Folders, "folders", "", "")
 	archived := flags.Bool("archived", false, "")
 	modeID := flags.String("mode", "both", "")
 	var projects []string
@@ -174,12 +182,17 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 
 	// openAgent finishes the commands that open an agent.
 	openAgent := func(build func(launch.Agent) (*exec.Cmd, error)) error {
-		a, err := launch.FindAgent(*agent)
+		a, err := launch.FindAgent(s, *agent)
 		if err != nil {
 			return err
 		}
 		cmd, err := build(a)
 		return attached(cmd, err, in, out)
+	}
+
+	// taskAgent also keeps a copy of the conversation when the agent closes.
+	taskAgent := func(t store.Task, build func(launch.Agent) (*exec.Cmd, error)) error {
+		return errors.Join(openAgent(build), launch.SaveTask(s, t))
 	}
 
 	// One-word commands come first; the others are "<noun> <verb>".
@@ -336,6 +349,28 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 	case command == "link add" && len(pos) == 2:
 		return s.AddLink(pos[0], *title, pos[1])
 
+	case command == "agent list" && len(pos) == 0:
+		list, err := launch.ListAgents(s)
+		if err != nil {
+			return err
+		}
+		for _, a := range list {
+			state := "not installed"
+			if a.Installed {
+				state = "installed"
+			}
+			fmt.Fprintf(out, "%s\t%s\t%s\n", a.ID, a.Name, state)
+		}
+	case command == "agent add" && len(pos) == 1:
+		program.Name = pos[0]
+		a, err := launch.SaveAgent(s, program)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out, a.ID)
+	case command == "agent remove" && len(pos) == 1:
+		return s.RemoveAgent(pos[0])
+
 	case command == "task add" && len(pos) == 2:
 		t, err := s.AddTask(pos[0], pos[1], *description, *source)
 		if err != nil {
@@ -380,7 +415,22 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 			return errors.New("no conversation to resume; start the task first")
 		}
 		cmd, err := launch.Resume(s, t, a)
-		return attached(cmd, err, in, out)
+		if err != nil {
+			return err
+		}
+		return errors.Join(attached(cmd, nil, in, out), launch.SaveTask(s, t))
+	case command == "task continue" && len(pos) == 2:
+		t, err := s.Task(pos[0], pos[1])
+		if err != nil {
+			return err
+		}
+		if *agent == "" {
+			return errors.New("choose the agent that takes over, with --agent")
+		}
+		if err := s.PrepareTask(t, in, out); err != nil {
+			return err
+		}
+		return taskAgent(t, func(a launch.Agent) (*exec.Cmd, error) { return launch.ContinueTask(s, t, a) })
 	case command == "task edit" && len(pos) == 2:
 		t, err := s.Task(pos[0], pos[1])
 		if err != nil {
@@ -408,7 +458,7 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		if err := s.PrepareTask(t, in, out); err != nil {
 			return err
 		}
-		return openAgent(func(a launch.Agent) (*exec.Cmd, error) { return launch.Task(s, t, a, mode) })
+		return taskAgent(t, func(a launch.Agent) (*exec.Cmd, error) { return launch.Task(s, t, a, mode) })
 	case command == "task impact" && (len(pos) == 2 || len(pos) == 4):
 		return impact(s, pos, *agent, out)
 	case command == "task archive" && len(pos) == 2:
@@ -591,7 +641,7 @@ func impact(s *store.Store, pos []string, agentID string, out io.Writer) error {
 	}
 	for _, i := range impacts {
 		if i.Project.ID == pos[2] && i.Workspace.ID == pos[3] {
-			a, err := launch.FindAgent(agentID)
+			a, err := launch.FindAgent(s, agentID)
 			if err != nil {
 				return err
 			}

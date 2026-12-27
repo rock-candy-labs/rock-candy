@@ -7,18 +7,19 @@
 
 **Your agents forget how your product works. Rock Candy remembers.**
 
-Rock Candy is a terminal workbench for Claude Code and Codex. It gives every agent the context of your whole product: its repositories, documents, rules and what you taught before. Run several at once, each task in its own worktrees.
+Rock Candy is a terminal workbench for Claude Code, Codex and any other agent that runs in a terminal. It gives every agent the context of your whole product: its repositories, documents, rules and what you taught before. Run several at once, each task in its own worktrees.
 
 ![The home screen, with two agents running and the open tasks of two workspaces](docs/home.png)
 
 - **Knowledge that lasts.** Short knowledge bases for each project, and for how the projects relate. They show when the code moved on, and what you teach an agent is kept once you approve it.
 - **The whole product, not one repository.** A workspace groups the repositories, documents, instructions and tools of a product. Each task gets a worktree and a branch in every project it touches, and shows when it may affect another workspace.
 - **Several agents, one terminal.** They keep running while you do something else. `ctrl+]` leaves an agent open and `ctrl+\` switches to another. A sound tells you when one stops.
+- **Any agent.** Use the ones you already pay for, and take the work to another when you want: what your product knows stays with you.
 - **Your data in plain files.** YAML and Markdown in `~/.rock-candy`, with optional sync through your own private git repository. No server, no account and no telemetry.
 
 ## Install
 
-It runs on Linux and macOS, and needs git and [Claude Code](https://claude.com/claude-code) or [Codex](https://github.com/openai/codex).
+It runs on Linux and macOS, and needs git and an agent, such as [Claude Code](https://claude.com/claude-code) or [Codex](https://github.com/openai/codex). See [the others](docs/guide.md#using-any-agent).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rock-candy-labs/rock-candy/main/scripts/install.sh | sh

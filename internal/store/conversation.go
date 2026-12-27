@@ -5,6 +5,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +27,19 @@ type Conversation struct {
 
 func conversationScope(workspace string) string {
 	return cmp.Or(Slug(workspace), "global")
+}
+
+// ConversationCopy is where the text of a conversation is kept, for another
+// agent to continue it. It stays out of the workspace's folder, which is
+// shared, and is not synced.
+func (s *Store) ConversationCopy(workspace, id string) string {
+	return filepath.Join(s.Root, "conversations", conversationScope(workspace), id+".md")
+}
+
+// ConversationStart is the text a conversation starts from, when it continues
+// one that another agent had.
+func (s *Store) ConversationStart(workspace, id string) string {
+	return filepath.Join(s.Root, "conversations", conversationScope(workspace), id+"-start.md")
 }
 
 // Conversations lists a scope's conversations, most recently used first.
@@ -90,8 +106,14 @@ func (s *Store) UpdateConversation(workspace string, c Conversation) error {
 	})
 }
 
-// RemoveConversation takes it off the list. The agent keeps its history.
+// RemoveConversation takes it off the list and deletes its copy. The agent
+// keeps its history.
 func (s *Store) RemoveConversation(workspace, id string) error {
+	for _, file := range []string{s.ConversationCopy(workspace, id), s.ConversationStart(workspace, id)} {
+		if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
 	return s.updateLocal(func(l *local) {
 		scope := conversationScope(workspace)
 		l.Conversations[scope] = slices.DeleteFunc(l.Conversations[scope], func(c Conversation) bool { return c.ID == id })

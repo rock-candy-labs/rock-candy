@@ -31,7 +31,7 @@ func learningsItems(s *store.Store, c store.Scope) []Item {
 
 // buildBase asks, then opens an agent that writes or updates a base.
 func buildBase(s *store.Store, c store.Scope) Effect {
-	return agentEffect(func(a launch.Agent) Effect {
+	return agentEffect(s, func(a launch.Agent) Effect {
 		question := "Build the base now? An agent reads the code and uses your tokens."
 		if status := s.KnowledgeStatus(c); status != "not built" {
 			question = "Update the base now? (" + status + ")"

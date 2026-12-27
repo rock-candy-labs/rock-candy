@@ -41,7 +41,7 @@ func Tool(workspace, id string) View {
 		if t.Prompt == "" {
 			run = append(run, Item{Label: "Run script", Enter: runTool(t, func(v []string) (*exec.Cmd, error) { return launch.Script(t, v) })})
 		} else {
-			for _, a := range launch.Installed() {
+			for _, a := range launch.Installed(s) {
 				run = append(run, Item{Label: "Open with " + a.Name, Enter: runTool(t, func(v []string) (*exec.Cmd, error) {
 					return launch.WithAgent(s, workspace, t, a, v)
 				})})
@@ -57,7 +57,7 @@ func Tool(workspace, id string) View {
 			Title:    t.Name,
 			Subtitle: t.When,
 			Sections: []Section{
-				{Title: "Run", Empty: "Install Claude Code or Codex.", Items: run},
+				{Title: "Run", Empty: noAgent, Items: run},
 				{Title: "Edit", Items: files},
 			},
 		}, nil

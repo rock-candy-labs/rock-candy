@@ -70,7 +70,7 @@ func EnableTrust(s *store.Store) error {
 			folders = append(folders, p.Path)
 		}
 	}
-	for _, a := range Installed() {
+	for _, a := range Installed(s) {
 		if err := allow(s, a, s.Root, folders); err != nil {
 			return err
 		}

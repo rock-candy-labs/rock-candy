@@ -42,7 +42,7 @@ func Home(s *store.Store) (Screen, error) {
 			Remove: confirm("Delete "+w.Name+" with its tasks, documents, tools and knowledge? Repositories stay.", func() error { return s.RemoveWorkspace(w.ID) })})
 	}
 	// Until the person answers, offer to stop the agents' folder questions.
-	if _, answered, _ := s.Trust(); !answered && len(launch.Installed()) > 0 {
+	if _, answered, _ := s.Trust(); !answered && slices.ContainsFunc(launch.Installed(s), func(a launch.Agent) bool { return a.ID == "claude" || a.ID == "codex" }) {
 		screen.Sections = append(screen.Sections, Section{Title: "Setup", Items: []Item{{
 			Label: "Stop agents asking to trust each folder", Detail: "enter to choose",
 			Enter:  trustForm(s),
@@ -88,6 +88,7 @@ func Home(s *store.Store) (Screen, error) {
 		{"Agent", []Action{
 			{"v", "preview agent context", workspacePreview(s, "")},
 			{"e", "edit global instructions", editInstructions(s, "")},
+			{"b", "agents: see them, or add yours", Open(AgentList)},
 			trustAction(s),
 		}},
 		{"Register", []Action{

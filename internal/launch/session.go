@@ -14,8 +14,9 @@ import (
 )
 
 // session opens an agent in dir, with access to the workspace's projects and
-// knowledge. The prompt is optional.
-func session(s *store.Store, a Agent, workspace, dir, prompt string, extra ...string) (*exec.Cmd, error) {
+// knowledge. The prompt is optional, and so is program, which replaces the
+// agent's usual command.
+func session(s *store.Store, a Agent, workspace, dir, prompt string, program []string, extra ...string) (*exec.Cmd, error) {
 	dirs := slices.Concat([]string{s.KnowledgeDir(store.Global)}, extra)
 	var projects []string
 	if workspace == "" {
@@ -41,23 +42,33 @@ func session(s *store.Store, a Agent, workspace, dir, prompt string, extra ...st
 		}
 		dirs = append(dirs, p.Path, s.KnowledgeDir(store.ProjectScope(id)))
 	}
-	return agentCommand(s, a, dir, prompt, dirs)
+	return agentCommand(s, a, dir, prompt, program, dirs)
 }
 
-func agentCommand(s *store.Store, a Agent, dir, prompt string, dirs []string) (*exec.Cmd, error) {
+func agentCommand(s *store.Store, a Agent, dir, prompt string, program, dirs []string) (*exec.Cmd, error) {
+	sp, err := specOf(s, a)
+	if err != nil {
+		return nil, err
+	}
 	if err := Allow(s, a, dir, dirs); err != nil {
 		return nil, err
 	}
-	var args []string
+	if program == nil {
+		program = sp.command
+	}
+	args := slices.Clone(program[1:])
 	if prompt != "" {
-		args = append(args, prompt)
+		if len(sp.prompt) == 0 {
+			return nil, fmt.Errorf("%s cannot open with a request; add {prompt} to its command", a.Name)
+		}
+		args = append(args, fill(sp.prompt, "{prompt}", prompt)...)
 	}
 	for _, d := range dirs {
 		if info, err := os.Stat(d); err == nil && info.IsDir() && d != dir {
-			args = append(args, "--add-dir", d)
+			args = append(args, fill(sp.folder, "{dir}", d)...)
 		}
 	}
-	cmd := exec.Command(a.ID, args...)
+	cmd := exec.Command(program[0], args...)
 	cmd.Dir = dir
 	return cmd, nil
 }
@@ -72,11 +83,23 @@ func withContext(s *store.Store, a Agent, workspace, prompt string, extra ...str
 	if err != nil {
 		return nil, err
 	}
-	dir := s.ScopeDir(workspace)
-	if err := writeContext(s, workspace, dir, content); err != nil {
+	return open(s, a, workspace, s.ScopeDir(workspace), content, prompt, nil, extra...)
+}
+
+// open writes the context to dir and opens the agent there. With a program, it
+// continues a conversation, which needs no request to start.
+func open(s *store.Store, a Agent, workspace, dir, content, prompt string, program []string, extra ...string) (*exec.Cmd, error) {
+	sp, err := specOf(s, a)
+	if err != nil {
 		return nil, err
 	}
-	return session(s, a, workspace, dir, prompt, extra...)
+	if program == nil {
+		content, prompt = sp.request(content, prompt)
+	}
+	if err := writeContext(s, sp, workspace, dir, content); err != nil {
+		return nil, err
+	}
+	return session(s, a, workspace, dir, prompt, program, extra...)
 }
 
 // Mode is what the person expects from the agent this time. It asks, it does not
@@ -110,11 +133,7 @@ func TaskPreview(s *store.Store, t store.Task, a Agent, mode Mode) (string, erro
 	if err != nil {
 		return "", err
 	}
-	cmd, err := session(s, a, t.Workspace, s.TaskDir(t), taskPrompt(mode))
-	if err != nil {
-		return "", err
-	}
-	return preview(cmd, taskPrompt(mode), content), nil
+	return openPreview(s, a, t.Workspace, s.TaskDir(t), content+taskNotes(a), taskPrompt(mode))
 }
 
 // WorkspacePreview does the same for Workspace.
@@ -123,11 +142,20 @@ func WorkspacePreview(s *store.Store, workspace string, a Agent) (string, error)
 	if err != nil {
 		return "", err
 	}
-	cmd, err := session(s, a, workspace, s.ScopeDir(workspace), "")
+	return openPreview(s, a, workspace, s.ScopeDir(workspace), content, "")
+}
+
+func openPreview(s *store.Store, a Agent, workspace, dir, content, prompt string) (string, error) {
+	sp, err := specOf(s, a)
 	if err != nil {
 		return "", err
 	}
-	return preview(cmd, "", content), nil
+	content, prompt = sp.request(content, prompt)
+	cmd, err := session(s, a, workspace, dir, prompt, nil)
+	if err != nil {
+		return "", err
+	}
+	return preview(cmd, prompt, content), nil
 }
 
 func preview(cmd *exec.Cmd, prompt, content string) string {
@@ -157,17 +185,21 @@ func taskPrompt(mode Mode) string {
 // Task opens an agent in the task's folder. With an empty mode, it waits for the
 // person. Call PrepareTask before.
 func Task(s *store.Store, t store.Task, a Agent, mode Mode) (*exec.Cmd, error) {
+	return openTask(s, t, a, taskPrompt(mode), nil)
+}
+
+func openTask(s *store.Store, t store.Task, a Agent, prompt string, program []string) (*exec.Cmd, error) {
 	content, err := Context(s, t.Workspace, &t)
 	if err != nil {
 		return nil, err
 	}
-	if err := writeContext(s, t.Workspace, s.TaskDir(t), content); err != nil {
+	if err := os.MkdirAll(s.TaskDir(t), 0o700); err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(s.TaskDir(t), lastAgent), []byte(a.ID+"\n"), 0o600); err != nil {
 		return nil, err
 	}
-	return session(s, a, t.Workspace, s.TaskDir(t), taskPrompt(mode))
+	return open(s, a, t.Workspace, s.TaskDir(t), content+taskNotes(a), prompt, program)
 }
 
 // lastAgent, in the task's folder, names the agent opened last.
@@ -175,37 +207,35 @@ const lastAgent = ".agent"
 
 // LastAgent is the agent the task was opened with last, if it is installed.
 func LastAgent(s *store.Store, t store.Task) (Agent, bool) {
-	id, err := os.ReadFile(filepath.Join(s.TaskDir(t), lastAgent))
-	if err != nil {
-		return Agent{}, false
-	}
-	if name := strings.TrimSpace(string(id)); name != "" {
-		a, err := FindAgent(name)
+	if id := lastAgentID(s, t); id != "" {
+		a, err := FindAgent(s, id)
 		return a, err == nil
 	}
 	return Agent{}, false
 }
 
+func lastAgentID(s *store.Store, t store.Task) string {
+	id, _ := os.ReadFile(filepath.Join(s.TaskDir(t), lastAgent))
+	return strings.TrimSpace(string(id))
+}
+
 // Resume continues the last conversation of the task's folder, with its
 // context brought up to date. The agent keeps the conversation, not us.
 func Resume(s *store.Store, t store.Task, a Agent) (*exec.Cmd, error) {
-	content, err := Context(s, t.Workspace, &t)
+	sp, err := specOf(s, a)
 	if err != nil {
 		return nil, err
 	}
-	if err := writeContext(s, t.Workspace, s.TaskDir(t), content); err != nil {
-		return nil, err
+	if len(sp.resume) == 0 {
+		return nil, fmt.Errorf("%s has no command to resume a conversation", a.Name)
 	}
-	cmd, err := session(s, a, t.Workspace, s.TaskDir(t), "")
-	if err != nil {
-		return nil, err
-	}
-	resume := []string{"--continue"} // claude: the latest conversation in this folder
-	if a.ID == "codex" {
-		resume = []string{"resume", "--last"}
-	}
-	cmd.Args = slices.Concat(cmd.Args[:1], resume, cmd.Args[1:])
-	return cmd, nil
+	return openTask(s, t, a, "", sp.resume)
+}
+
+// CanResume tells whether the agent has a way to continue a task's conversation.
+func CanResume(s *store.Store, a Agent) bool {
+	sp, err := specOf(s, a)
+	return err == nil && len(sp.resume) > 0
 }
 
 // BuildKnowledge opens an agent that writes or updates a base. Call done when
@@ -220,7 +250,7 @@ func BuildKnowledge(s *store.Store, c store.Scope, a Agent) (cmd *exec.Cmd, done
 		if err != nil {
 			return nil, nil, err
 		}
-		cmd, err := agentCommand(s, a, dir, prompt, dirs)
+		cmd, err := agentCommand(s, a, dir, prompt, nil, dirs)
 		return cmd, func() {}, err
 	}
 	if c.Kind != "project" {
@@ -256,7 +286,7 @@ func BuildKnowledge(s *store.Store, c store.Scope, a Agent) (cmd *exec.Cmd, done
 - Check in the code what the repository's documentation says. Note a divergence as "Outdated doc: ...".
 `)
 	fmt.Fprintf(&b, "When done, run: %s knowledge finish %s --commit %s\nIf it reports problems, fix them and run it again.\n", self(), c, commit)
-	cmd, err = agentCommand(s, a, dir, b.String(), []string{src})
+	cmd, err = agentCommand(s, a, dir, b.String(), nil, []string{src})
 	if err != nil {
 		done()
 		return nil, nil, err
@@ -325,6 +355,9 @@ func workspacePrompt(s *store.Store, c store.Scope) (string, []string, error) {
 // AnalyzeImpact runs an agent without interaction and without permission to
 // change anything, and saves its report. It may take a few minutes.
 func AnalyzeImpact(s *store.Store, t store.Task, i store.Impact, a Agent) error {
+	if !analyzes(a) {
+		return fmt.Errorf("%s cannot analyze an impact; use Claude Code or Codex", a.Name)
+	}
 	report := s.ImpactReport(t, i)
 	if err := os.MkdirAll(filepath.Dir(report), 0o700); err != nil {
 		return err
@@ -360,7 +393,7 @@ Answer with: a verdict (impact, no impact or uncertain); where, as project and p
 About the workspace:
 
 %s`, t.Title, i.Project.Name, i.Workspace.Name, diffFile, context)
-	cmd, err := session(s, a, i.Workspace.ID, s.TaskDir(t), prompt)
+	cmd, err := session(s, a, i.Workspace.ID, s.TaskDir(t), prompt, nil)
 	if err != nil {
 		return "", err
 	}

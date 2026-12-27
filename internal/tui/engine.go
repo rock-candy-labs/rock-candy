@@ -192,6 +192,7 @@ type Model struct {
 
 func New(s *store.Store, first View) *Model {
 	m := &Model{store: s, stack: []frame{{view: first}}}
+	agents.OnEnd(func(key string) { saveConversation(s, key) })
 	m.refresh()
 	return m
 }

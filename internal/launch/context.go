@@ -19,9 +19,9 @@ func self() string {
 	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
 }
 
-// writeContext saves what both agents read on start. Claude Code imports the
-// file that Codex reads, so the content exists once.
-func writeContext(s *store.Store, workspace, dir, content string) error {
+// writeContext saves what agents read on start. Claude Code, and the agents
+// with a file of their own, import the one that the others read, so the content exists once.
+func writeContext(s *store.Store, sp spec, workspace, dir, content string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -30,6 +30,11 @@ func writeContext(s *store.Store, workspace, dir, content string) error {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte(content), 0o600); err != nil {
 		return err
+	}
+	if sp.reads != "" {
+		if err := os.WriteFile(filepath.Join(dir, sp.reads), []byte("@AGENTS.md\n"), 0o600); err != nil {
+			return err
+		}
 	}
 	return os.WriteFile(filepath.Join(dir, "CLAUDE.md"), []byte("@AGENTS.md\n"), 0o600)
 }

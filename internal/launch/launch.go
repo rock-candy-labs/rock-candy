@@ -15,35 +15,6 @@ import (
 	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
-type Agent struct{ ID, Name string }
-
-// Agents are the supported ones. Both take `<command> "<prompt>" --add-dir DIR`.
-var Agents = []Agent{{"claude", "Claude Code"}, {"codex", "Codex"}}
-
-// Installed lists the supported agents found on this machine.
-func Installed() []Agent {
-	var found []Agent
-	for _, a := range Agents {
-		if _, err := exec.LookPath(a.ID); err == nil {
-			found = append(found, a)
-		}
-	}
-	return found
-}
-
-// FindAgent resolves an id; empty means the first one installed.
-func FindAgent(id string) (Agent, error) {
-	for _, a := range Installed() {
-		if id == "" || a.ID == id {
-			return a, nil
-		}
-	}
-	if id == "" {
-		return Agent{}, errors.New("no agent found; install Claude Code or Codex")
-	}
-	return Agent{}, fmt.Errorf("agent %q not found on this machine", id)
-}
-
 // Script runs a tool without an agent, inside the tool's folder.
 func Script(t store.Tool, values []string) (*exec.Cmd, error) {
 	if err := check(t, values); err != nil {

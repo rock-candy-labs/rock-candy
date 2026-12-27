@@ -110,7 +110,7 @@ func Task(workspace, id string) View {
 		}
 		key := taskKey(t)
 		open := func(mode launch.Mode) Effect {
-			return running(key, agentEffect(func(a launch.Agent) Effect {
+			return running(key, agentEffect(s, func(a launch.Agent) Effect {
 				return openSession(key, t.Title, func(in io.Reader, out io.Writer) (*exec.Cmd, error) {
 					if err := s.PrepareTask(t, in, out); err != nil {
 						return nil, err
@@ -120,7 +120,7 @@ func Task(workspace, id string) View {
 			}))
 		}
 		item := func(label, detail string, mode launch.Mode) Item {
-			return Item{Label: label, Detail: detail, Enter: open(mode), Preview: agentEffect(func(a launch.Agent) Effect {
+			return Item{Label: label, Detail: detail, Enter: open(mode), Preview: agentEffect(s, func(a launch.Agent) Effect {
 				return Preview(label+" with "+a.Name,
 					func() (string, error) { return launch.TaskPreview(s, t, a, mode) }, open(mode))
 			})}
@@ -129,10 +129,33 @@ func Task(workspace, id string) View {
 		for _, mode := range launch.Modes {
 			run = append(run, item(mode.Name, mode.Detail, mode))
 		}
-		if a, ok := launch.LastAgent(s, t); ok {
-			resume := openSession(key, t.Title, func(io.Reader, io.Writer) (*exec.Cmd, error) { return launch.Resume(s, t, a) })
-			run = append([]Item{{Label: "Resume the last conversation", Detail: "with " + a.Name, Enter: resume}}, run...)
+		resume := func(label string, a launch.Agent) Item {
+			return Item{Label: label, Detail: "with " + a.Name, Enter: openSession(key, t.Title,
+				func(io.Reader, io.Writer) (*exec.Cmd, error) { return launch.Resume(s, t, a) })}
 		}
+		var again []Item
+		last, ok := launch.LastAgent(s, t)
+		if ok && launch.CanResume(s, last) {
+			again = append(again, resume("Resume the last conversation", last))
+		}
+		if had := launch.TaskAgents(s, t); len(had) > 0 {
+			// After going to another agent, the earlier conversations are still there.
+			for _, a := range had {
+				if _, err := launch.FindAgent(s, a.ID); err == nil && a != last && launch.CanResume(s, a) {
+					again = append(again, resume("Resume the earlier conversation", a))
+				}
+			}
+			again = append(again, Item{Label: "Continue with another agent", Detail: "with the " + had[0].Name + " conversation",
+				Enter: otherAgent(s, had[0], func(to launch.Agent) Effect {
+					return openSession(key, t.Title, func(in io.Reader, out io.Writer) (*exec.Cmd, error) {
+						if err := s.PrepareTask(t, in, out); err != nil {
+							return nil, err
+						}
+						return launch.ContinueTask(s, t, to)
+					})
+				})})
+		}
+		run = append(again, run...)
 		run = append(run, item("Just open", "the agent has the context and waits for you", launch.Mode{}))
 		plan := filepath.Join(s.TaskDir(t), "plan.md")
 		if _, err := os.Stat(plan); err == nil {
@@ -236,7 +259,7 @@ func Impact(workspace, id string, i store.Impact) View {
 			return screen, err
 		}
 		items := []Item{
-			{Label: "Analyze", Detail: "an agent checks where and why, in the background", Enter: agentEffect(func(a launch.Agent) Effect {
+			{Label: "Analyze", Detail: "an agent checks where and why, in the background", Enter: pickAgent(func() []launch.Agent { return launch.Analyzers(s) }, "Install Claude Code or Codex: the others cannot analyze on their own.", func(a launch.Agent) Effect {
 				return func(m *Model) tea.Cmd {
 					m.err = launch.StartImpact(t, i, a)
 					return nil
@@ -273,9 +296,20 @@ func reportState(s *store.Store, t store.Task, i store.Impact) string {
 }
 
 // agentEffect picks the agent: directly when only one is installed.
-func agentEffect(open func(launch.Agent) Effect) Effect {
+func agentEffect(s *store.Store, open func(launch.Agent) Effect) Effect {
+	return pickAgent(func() []launch.Agent { return launch.Installed(s) }, noAgent, open)
+}
+
+// otherAgent picks an agent to take over from another.
+func otherAgent(s *store.Store, from launch.Agent, open func(launch.Agent) Effect) Effect {
+	return pickAgent(func() []launch.Agent {
+		return slices.DeleteFunc(launch.Installed(s), func(a launch.Agent) bool { return a == from })
+	}, "No other agent installed. Install one, then come back: the conversation stays here.", open)
+}
+
+func pickAgent(list func() []launch.Agent, empty string, open func(launch.Agent) Effect) Effect {
 	return func(m *Model) tea.Cmd {
-		agents := launch.Installed()
+		agents := list()
 		if len(agents) == 1 {
 			return open(agents[0])(m)
 		}
@@ -287,7 +321,7 @@ func agentEffect(open func(launch.Agent) Effect) Effect {
 					return open(a)(m)
 				}})
 			}
-			return Screen{Title: "Agent", Sections: []Section{{Title: "Open with", Empty: "Install Claude Code or Codex.", Items: items}}}, nil
+			return Screen{Title: "Agent", Sections: []Section{{Title: "Open with", Empty: empty, Items: items}}}, nil
 		})(m)
 	}
 }

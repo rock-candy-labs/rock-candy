@@ -58,6 +58,9 @@ func (s *Store) RemoveWorkspace(ref string) error {
 	if err := os.RemoveAll(s.ScopeDir(w.ID)); err != nil {
 		return err
 	}
+	if err := os.RemoveAll(filepath.Join(s.Root, "conversations", w.ID)); err != nil {
+		return err
+	}
 	return s.updateLocal(func(l *local) {
 		for key := range l.Documents {
 			if strings.HasPrefix(key, w.ID+"/") {

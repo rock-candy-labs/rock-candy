@@ -69,12 +69,21 @@ type Manager struct {
 	quiet, steady, tick time.Duration
 
 	mu       sync.Mutex
+	ended    func(key string)
 	list     []*Session
 	watching bool
 }
 
 func NewManager() *Manager {
 	return &Manager{Changed: make(chan struct{}, 1), Bell: func() {}, quiet: quiet, steady: steady, tick: tick}
+}
+
+// OnEnd sets what runs when an agent ends, before its session counts as closed,
+// so that closing every agent waits for it.
+func (m *Manager) OnEnd(do func(key string)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ended = do
 }
 
 func (m *Manager) changed() {
@@ -224,9 +233,15 @@ func (s *Session) wait() {
 	s.err = err
 	shown := s.live != nil
 	s.mu.Unlock()
+	m := s.m
+	m.mu.Lock()
+	ended, key := m.ended, s.Key
+	m.mu.Unlock()
+	if ended != nil {
+		ended(key)
+	}
 	close(s.done)
 	s.pty.Close()
-	m := s.m
 	m.mu.Lock()
 	for i, other := range m.list {
 		if other == s {

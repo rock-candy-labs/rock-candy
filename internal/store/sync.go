@@ -23,6 +23,8 @@ type local struct {
 	// Trusted lists the folders written to each agent's settings, so that
 	// turning trust off removes them and nothing else.
 	Trusted map[string][]string `yaml:"trusted,omitempty"`
+	// Agents are the ones the person registered, besides the known ones.
+	Agents []Agent `yaml:"agents,omitempty"`
 	// Conversations are the named agent conversations, by workspace.
 	Conversations map[string][]Conversation `yaml:"conversations,omitempty"`
 	// Theme and Colors are the interface's colors on this machine.
@@ -34,11 +36,14 @@ type local struct {
 const ignored = `/local.yaml
 /repos/
 /tasks/
+/conversations/
 /.import-*/
 /global/AGENTS.md
 /global/CLAUDE.md
+/global/GEMINI.md
 /*/*/AGENTS.md
 /*/*/CLAUDE.md
+/*/*/GEMINI.md
 /global/.claude/
 /global/.agents/
 /*/*/.claude/
