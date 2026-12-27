@@ -5,11 +5,11 @@
   </picture>
 </h1>
 
-[![Latest release](https://img.shields.io/github/v/release/rock-candy-labs/rock-candy?label=release&labelColor=1F1518&color=B80F3C)](https://github.com/rock-candy-labs/rock-candy/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-B80F3C?labelColor=1F1518)](LICENSE)
-[![Runs on Linux and macOS](https://img.shields.io/badge/runs_on-Linux_%7C_macOS-B80F3C?labelColor=1F1518)](#install)
-[![Works with any CLI agent](https://img.shields.io/badge/works_with-any_CLI_agent-B80F3C?labelColor=1F1518)](#any-agent)
-[![Documentation](https://img.shields.io/badge/docs-rockcandy.dev-B80F3C?labelColor=1F1518)](https://www.rockcandy.dev/docs/)
+[![Latest release](https://badgen.net/github/release/rock-candy-labs/rock-candy?label=release&labelColor=1F1518&color=B80F3C)](https://github.com/rock-candy-labs/rock-candy/releases/latest)
+[![License: MIT](docs/badges/license.svg)](LICENSE)
+[![Runs on Linux and macOS](docs/badges/platforms.svg)](#install)
+[![Works with any CLI agent](docs/badges/agents.svg)](#any-agent)
+[![Documentation](docs/badges/docs.svg)](https://www.rockcandy.dev/docs/)
 
 **Your agents forget how your product works. Rock Candy remembers.**
 
