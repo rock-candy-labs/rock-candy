@@ -209,3 +209,50 @@ func TestSyncIgnoresWhatThePersonChooses(t *testing.T) {
 		t.Error("the ignored file left this machine")
 	}
 }
+
+func TestExportLeavesSetupOut(t *testing.T) {
+	a, _ := fixture(t)
+	must(t, a.SetSetup("auth", "TOKEN=secret make"))
+	before, err := a.Project("auth")
+	must(t, err)
+	file, _, err := a.Export("one", filepath.Join(t.TempDir(), "one.zip"))
+	must(t, err)
+	z, err := zip.OpenReader(file)
+	must(t, err)
+	defer z.Close()
+	f, err := z.Open("projects/auth/project.yaml")
+	must(t, err)
+	defer f.Close()
+	data, err := io.ReadAll(f)
+	must(t, err)
+	if text := string(data); strings.Contains(text, "secret") || !strings.Contains(text, before.Remote) {
+		t.Errorf("exported project = %q", text)
+	}
+	if p, _ := a.Project("auth"); p != before {
+		t.Errorf("the export changed the project: %+v", p)
+	}
+}
+
+func TestImportDropsSetupOfOlderFiles(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "old.zip")
+	f, err := os.Create(file)
+	must(t, err)
+	z := zip.NewWriter(f)
+	for name, text := range map[string]string{
+		"workspace/workspace.yaml":   "name: One\nprojects: [auth]\n",
+		"projects/auth/project.yaml": "name: auth\nsetup: echo hi\n",
+	} {
+		w, err := z.Create(name)
+		must(t, err)
+		_, err = io.WriteString(w, text)
+		must(t, err)
+	}
+	must(t, z.Close())
+	must(t, f.Close())
+	s := &Store{Root: t.TempDir()}
+	_, err = s.Import(file, "")
+	must(t, err)
+	if p, err := s.Project("auth"); err != nil || p.Setup != "" {
+		t.Errorf("setup was imported: %+v, %v", p, err)
+	}
+}

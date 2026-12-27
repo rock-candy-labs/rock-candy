@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // A shared file is a zip with workspace/... and projects/<id>/..., laid out as
@@ -96,9 +98,25 @@ func addFolder(z *zip.Writer, prefix, dir string) error {
 		if err != nil {
 			return err
 		}
+		if rel == "project.yaml" {
+			if data, err = withoutSetup(data); err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+		}
 		_, err = out.Write(data)
 		return err
 	})
+}
+
+// withoutSetup leaves out a project's setup command: it is about the sender's
+// machine, may hold a secret, and the receiver sets their own.
+func withoutSetup(data []byte) ([]byte, error) {
+	var p Project
+	if err := yaml.Unmarshal(data, &p); err != nil {
+		return nil, err
+	}
+	p.Setup = ""
+	return yaml.Marshal(p)
 }
 
 // Import adds a shared workspace, optionally under another name. Projects that
@@ -146,7 +164,7 @@ func (s *Store) Import(file, name string) (Workspace, error) {
 		if err := read(filepath.Join(tmp, "projects", id, "project.yaml"), &p); err != nil {
 			return w, fmt.Errorf("invalid workspace file: %w", err)
 		}
-		// A setup command would run by itself, so the receiver sets their own.
+		// Older files may have a setup command, which would run by itself.
 		if p.Setup != "" {
 			p.Setup = ""
 			if err := write(filepath.Join(tmp, "projects", id, "project.yaml"), p); err != nil {
