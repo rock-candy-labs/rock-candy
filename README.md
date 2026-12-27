@@ -37,6 +37,18 @@ Run `rock-candy`, then:
 
 Press `?` on any screen to see its keys. To look around with fictional data first, clone this repository and run `scripts/demo.sh` (it needs Go).
 
+## Any agent
+
+Claude Code, Codex, Grok Build, OpenCode, Antigravity and Gemini CLI show up once they are installed. Press `b` on the home screen to add any other program that runs in a terminal, or run:
+
+```sh
+rock-candy agent add "My Agent" --command 'my-agent {prompt}'
+```
+
+All of them receive the same context. When a subscription ends, or another agent suits the work better, choose **Continue with another agent** in a task, or press `w` on a conversation. From Claude Code, the conversation goes along, even after it is uninstalled. The others are asked to keep notes as they work, and the notes go along.
+
+Some features work only with Claude Code and Codex: the guide says [which ones](docs/guide.md#using-any-agent), and what [changing agents](docs/guide.md#changing-agents) takes along.
+
 ![A workspace, with its projects, knowledge, documents, tools, conversations and tasks](docs/workspace.png)
 
 ## What it changes on your machine
@@ -44,11 +56,11 @@ Press `?` on any screen to see its keys. To look around with fictional data firs
 - Its data lives in `~/.rock-candy`, and temporary checkouts in `/tmp/rock-candy`.
 - Tasks add worktrees and `task/<name>` branches to your repositories. Archiving a task keeps the branches and unsaved changes.
 - It changes Claude Code's and Codex's settings only if you accept its offer to stop the "do you trust this folder?" questions. `rock-candy trust off` undoes it.
-- Agents run with your own accounts, settings and permissions.
+- Agents run with your own accounts, settings and permissions. Taking a conversation to another agent sends its text to that agent's provider.
 
 ## More
 
-The [guide](docs/guide.md) covers tasks, instructions, knowledge, tools and skills, documents, sync, sharing a workspace and colors.
+The [guide](docs/guide.md) covers agents, tasks, instructions, knowledge, tools and skills, documents, sync, sharing a workspace and colors.
 
 Rock Candy is new, and may change between versions. When you [report a problem](https://github.com/rock-candy-labs/rock-candy/issues), include the output of `rock-candy version`.
 
