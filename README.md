@@ -5,6 +5,12 @@
   </picture>
 </h1>
 
+[![Latest release](https://img.shields.io/github/v/release/rock-candy-labs/rock-candy?label=release&labelColor=1F1518&color=B80F3C)](https://github.com/rock-candy-labs/rock-candy/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-B80F3C?labelColor=1F1518)](LICENSE)
+[![Runs on Linux and macOS](https://img.shields.io/badge/runs_on-Linux_%7C_macOS-B80F3C?labelColor=1F1518)](#install)
+[![Works with any CLI agent](https://img.shields.io/badge/works_with-any_CLI_agent-B80F3C?labelColor=1F1518)](#any-agent)
+[![Documentation](https://img.shields.io/badge/docs-rockcandy.dev-B80F3C?labelColor=1F1518)](https://www.rockcandy.dev/docs/)
+
 **Your agents forget how your product works. Rock Candy remembers.**
 
 Rock Candy is a terminal workbench for Claude Code, Codex and any other agent that runs in a terminal. It gives every agent the context of your whole product: its repositories, documents, rules and what you taught before. Run several at once, each task in its own worktrees.
