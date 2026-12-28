@@ -1,8 +1,13 @@
 package tui
 
 import (
+	"bytes"
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
+
+	"github.com/rock-candy-labs/rock-candy/internal/session"
 )
 
 func TestKittyKeysBecomePlain(t *testing.T) {
@@ -32,6 +37,24 @@ func TestKittyKeysBecomePlain(t *testing.T) {
 		r.Close()
 		if got := string(buf[:n]); got != want {
 			t.Errorf("%q became %q, want %q", in, got, want)
+		}
+	}
+}
+
+// An agent that ends badly may leave the mouse and keyboard modes on. They are
+// undone before anything else is written or read.
+func TestAgentModesAreReset(t *testing.T) {
+	for _, exit := range []string{"0", "1"} {
+		var out bytes.Buffer
+		if err := runAgent(exec.Command("sh", "-c", "echo hello; exit "+exit), nil, strings.NewReader("\n"), &out); err != nil {
+			t.Fatal(err)
+		}
+		_, after, reset := strings.Cut(out.String(), session.Reset)
+		if !reset {
+			t.Errorf("exit %s: the terminal was not reset: %q", exit, out.String())
+		}
+		if failed := strings.Contains(after, "Failed:"); failed != (exit == "1") {
+			t.Errorf("exit %s: after the reset: %q", exit, after)
 		}
 	}
 }

@@ -49,9 +49,9 @@ func exitAt(data []byte) (int, Exit) {
 // no scrollback from before.
 const clean = "\x1b[?1049l\x1b[0m\x1b[H\x1b[2J\x1b[3J"
 
-// reset undoes what an agent may have left on: alternate screen, scroll region,
+// Reset undoes what an agent may have left on: alternate screen, scroll region,
 // mouse, focus, paste and keyboard modes, hidden cursor.
-const reset = "\x1b[0m\x1b[r\x1b[?1049l\x1b[?25h" +
+const Reset = "\x1b[0m\x1b[r\x1b[?1049l\x1b[?25h" +
 	"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1015l\x1b[?1004l\x1b[?2004l" +
 	"\x1b[=0;1u\x1b[<99u\x1b[=0;1u\x1b[>4;0m"
 
@@ -109,9 +109,9 @@ func (s *Session) Show(in, out *os.File) (exit Exit, err error) {
 		s.live = nil
 		s.mu.Unlock()
 		if exit == Closed { // keep its last words on the screen
-			out.WriteString(reset + "\r\n")
+			out.WriteString(Reset + "\r\n")
 		} else {
-			out.WriteString(reset + "\x1b[H\x1b[2J")
+			out.WriteString(Reset + "\x1b[H\x1b[2J")
 		}
 	}()
 

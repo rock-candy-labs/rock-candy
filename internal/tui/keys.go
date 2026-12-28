@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"io"
 	"os"
 	"regexp"
 	"strconv"
@@ -13,6 +14,17 @@ import (
 // leave the protocol on in terminals that ignore the request to turn it off,
 // and then esc arrives as ESC [ 27 u.
 type keyInput struct{ *os.File }
+
+// unwrapped returns the file of a keyInput, and any other reader as it is.
+// Programs need the file itself: given another reader, os/exec makes a pipe
+// and a goroutine that takes keys from the program, and waits for one more key
+// after it ends.
+func unwrapped(r io.Reader) io.Reader {
+	if k, ok := r.(keyInput); ok {
+		return k.File
+	}
+	return r
+}
 
 // CSI code[:alternates] [; modifiers[:event]] [; text] u
 var kittyKey = regexp.MustCompile(`\x1b\[([0-9]+)(?::[0-9:]*)?(?:;([0-9]+)(?::([0-9]+))?)?(?:;[0-9:]*)?u`)

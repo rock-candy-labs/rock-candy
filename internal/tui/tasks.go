@@ -11,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/rock-candy-labs/rock-candy/internal/launch"
+	"github.com/rock-candy-labs/rock-candy/internal/session"
 	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
@@ -333,8 +334,17 @@ func runAgent(cmd *exec.Cmd, err error, in io.Reader, out io.Writer) error {
 		return err
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, out
-	if err := cmd.Run(); err != nil {
+	err = cmd.Run()
+	resetTerminal(out)
+	if err != nil {
 		pause(in, out, err)
 	}
 	return nil
+}
+
+// resetTerminal undoes the modes an agent that ended badly may have left on,
+// which would otherwise last even after Rock Candy quits. The cursor stays
+// where it was, after the agent's output.
+func resetTerminal(out io.Writer) {
+	io.WriteString(out, "\x1b[0m\x1b7"+session.Reset+"\x1b8")
 }

@@ -821,7 +821,7 @@ type terminalJob struct {
 }
 
 func (j *terminalJob) Run() error            { return j.run(j.in, j.out) }
-func (j *terminalJob) SetStdin(r io.Reader)  { j.in = r }
+func (j *terminalJob) SetStdin(r io.Reader)  { j.in = unwrapped(r) }
 func (j *terminalJob) SetStdout(w io.Writer) { j.out = w }
 func (j *terminalJob) SetStderr(io.Writer)   {}
 

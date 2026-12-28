@@ -159,14 +159,11 @@ type sessionJob struct {
 	exit       session.Exit
 }
 
-func (j *sessionJob) SetStdin(r io.Reader)  { j.in = r }
+func (j *sessionJob) SetStdin(r io.Reader)  { j.in = unwrapped(r) }
 func (j *sessionJob) SetStdout(w io.Writer) { j.out = w }
 func (j *sessionJob) SetStderr(io.Writer)   {}
 
 func (j *sessionJob) Run() error {
-	if k, ok := j.in.(keyInput); ok {
-		j.in = k.File
-	}
 	in, ok := j.in.(*os.File)
 	out, ok2 := j.out.(*os.File)
 	if !ok || !ok2 {

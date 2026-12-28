@@ -149,6 +149,9 @@ func runTool(t store.Tool, build func([]string) (*exec.Cmd, error)) Effect {
 		}
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, out
 		err = cmd.Run()
+		if t.Prompt != "" { // it opened an agent
+			resetTerminal(out)
+		}
 		if t.Prompt == "" || err != nil {
 			pause(in, out, err)
 		}
