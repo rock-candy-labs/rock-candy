@@ -22,6 +22,9 @@ func (s *Store) SuggestProject(workspace, address, why, from string) (Notice, er
 		if address, err = absolute(address); err != nil {
 			return Notice{}, err
 		}
+		if !exists(address) {
+			return Notice{}, fmt.Errorf("%s does not exist; to propose a new project, use --new with only its name", address)
+		}
 	}
 	if why, err = learning(why); err != nil {
 		return Notice{}, fmt.Errorf("explain where the dependency shows up: %w", err)
@@ -64,6 +67,9 @@ func (s *Store) AcceptProject(id, name string, in io.Reader, out io.Writer) (Pro
 	}
 	if n.Kind != "project" {
 		return Project{}, errors.New("this notice does not suggest a project")
+	}
+	if n.ProposesNew() {
+		return Project{}, fmt.Errorf("%s is a new project; choose the folder to create it in", n.Name)
 	}
 	p, ok := s.projectAt(n.Address)
 	if !ok {

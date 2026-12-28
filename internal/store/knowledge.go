@@ -226,7 +226,8 @@ func (s *Store) LearningsFile(c Scope) string {
 type Notice struct {
 	ID        string `yaml:"-"`
 	Kind      string `yaml:"kind"`              // learning, impact or project
-	Address   string `yaml:"address,omitempty"` // project: git address or folder
+	Address   string `yaml:"address,omitempty"` // project: git address or folder; empty for a new one
+	Name      string `yaml:"name,omitempty"`    // project: the name of a new one
 	Text      string `yaml:"text"`
 	Scope     string `yaml:"scope,omitempty"`     // learning: suggested scope
 	Workspace string `yaml:"workspace,omitempty"` // impact: the affected one; project: where to add it

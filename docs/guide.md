@@ -97,6 +97,8 @@ A base is a short `index.md` plus small files by subject, with size limits that 
 
 When an agent finds that the code depends on a repository the workspace does not have, it suggests adding it, with where it saw the dependency. Approving clones and registers it if needed, and adds it to the workspace.
 
+A conversation can also lead to a project that does not exist yet. The agent proposes a name and the reason, and nothing is created until you approve it, one at a time, in "Needs you" on the home screen. You can change the name, and you choose the folder to create it in every time: `Payments API` in `~/code` becomes `~/code/payments-api`, and you see that path before confirming. The new folder is empty and [without git](#projects-without-git), and joins the workspace; Rock Candy then offers to start git. A folder that already exists is used only if it is empty, and inside a repository only the new folder is registered. In the terminal, use `rock-candy inbox list` and `rock-candy inbox approve <id> --in <folder>`, with `--name` to change the name.
+
 When you teach something, the agent suggests it as a learning. It waits on the home screen until you approve it for a project, a workspace or everything.
 
 ## Tools

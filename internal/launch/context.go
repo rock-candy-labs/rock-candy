@@ -162,7 +162,10 @@ func Context(s *store.Store, workspace string, task *store.Task) (string, error)
 - If the code depends on a repository that is not listed above, such as a service it calls, suggest it once,
   with where you saw it. Do not clone or register it yourself:
   %s project suggest <git address> --workspace %s --why "<path:Symbol and what it uses>" --from %s
-`, filepath.Join(s.ScopeDir(w.ID), "docs"), self(), w.ID, from, ids(w.Projects), self(), w.ID, from)
+- If our conversation leads to a project that does not exist yet, propose it once, with only a name and the reason.
+  Do not create its folder or repository, nor register it: I review it, choose the folder, and it is created when I approve:
+  %s project suggest --new "<name>" --workspace %s --why "<what it is for>" --from %s
+`, filepath.Join(s.ScopeDir(w.ID), "docs"), self(), w.ID, from, ids(w.Projects), self(), w.ID, from, self(), w.ID, from)
 	return b.String(), nil
 }
 
@@ -229,7 +232,10 @@ func globalContext(s *store.Store) (string, error) {
   Other scopes: workspace:<id> or project:<id>. I approve it later.
 - If a workspace depends on a repository it does not list, suggest it once, with where you saw it:
   %s project suggest <git address> --workspace <id> --why "<path:Symbol and what it uses>"
-`, self(), self())
+- If our conversation leads to a project that does not exist yet, propose it once, with only a name and the reason.
+  Do not create its folder or repository, nor register it: I review it, choose the folder, and it is created when I approve:
+  %s project suggest --new "<name>" --workspace <id> --why "<what it is for>"
+`, self(), self(), self())
 	return b.String(), nil
 }
 

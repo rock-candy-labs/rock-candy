@@ -44,6 +44,16 @@ func RepositoryAround(source string) string {
 	return ""
 }
 
+// RepositoryOver is the repository that has the parent of a folder, which may
+// not exist yet, or empty.
+func RepositoryOver(path string) string {
+	top, err := git(filepath.Dir(path), "rev-parse", "--show-toplevel")
+	if err != nil {
+		return ""
+	}
+	return top
+}
+
 // AddFolder registers the folder itself, even when it is inside a repository or
 // has some inside.
 func (s *Store) AddFolder(path, name string) (Project, error) {
@@ -79,16 +89,21 @@ func (s *Store) projectFolder(path string, alone bool) (string, error) {
 	if path, err = filepath.EvalSymlinks(path); err != nil {
 		return "", err
 	}
+	return path, s.apartFromData(path)
+}
+
+// apartFromData refuses a real path that has Rock Candy's data or is inside it.
+// Removing a task or a workspace would delete a project kept inside it, and a
+// folder around the data, such as the home folder, is a slip.
+func (s *Store) apartFromData(path string) error {
 	root := s.Root
 	if real, err := filepath.EvalSymlinks(root); err == nil {
 		root = real
 	}
-	// Removing a task or a workspace would delete a project kept inside it, and
-	// a folder around the data, such as the home folder, is a slip.
 	if inside(root, path) || inside(path, root) {
-		return "", fmt.Errorf("%s has Rock Candy's own data, or is inside it; choose another folder", path)
+		return fmt.Errorf("%s has Rock Candy's own data, or is inside it; choose another folder", path)
 	}
-	return path, nil
+	return nil
 }
 
 // inside reports whether path is dir or something below it.

@@ -30,6 +30,7 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   project remove <project>                               keeps the repository folder
   project fetch [<project>...]                           updates what the remotes have
   project suggest <git address> --workspace W --why TEXT [--from F]   used by agents
+  project suggest --new <name> --workspace W --why TEXT [--from F]    proposes a project to create
 
   workspace add <name> [--description D]
   workspace list
@@ -75,7 +76,8 @@ const usage = `Usage: rock-candy opens the interface. Commands:
   knowledge finish <scope> [--commit C]                  used by the agent
   learn <sentence> --scope <scope> [--from F]            suggests a learning
   inbox list
-  inbox approve <id> [--scope <scope>] [--name N]
+  inbox approve <id> [--scope <scope>] [--name N] [--in <folder>]
+                                                         --in is where a new project's folder is created
   inbox discard <id>
 
   sync init <git address>                                starts versioning your data
@@ -149,6 +151,8 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 	flags.StringVar(&program.Resume, "resume", "", "")
 	flags.StringVar(&program.Folders, "folders", "", "")
 	folder := flags.Bool("folder", false, "")
+	isNew := flags.Bool("new", false, "")
+	parent := flags.String("in", "", "")
 	archived := flags.Bool("archived", false, "")
 	modeID := flags.String("mode", "both", "")
 	var projects []string
@@ -305,7 +309,11 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		}
 		return s.RemoveProject(pos[0])
 	case command == "project suggest" && len(pos) == 1:
-		n, err := s.SuggestProject(*workspace, pos[0], *why, *from)
+		suggest := s.SuggestProject
+		if *isNew {
+			suggest = s.ProposeProject
+		}
+		n, err := suggest(*workspace, pos[0], *why, *from)
 		if err != nil {
 			return err
 		}
@@ -563,12 +571,29 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		for _, n := range notices {
-			fmt.Fprintf(out, "%s\t%s\t%s\t%s\n", n.ID, n.Kind, cmp.Or(n.Scope, n.Workspace), n.Text)
+			text := n.Text
+			if n.ProposesNew() {
+				text = "new project " + n.Name + ": " + text
+			}
+			fmt.Fprintf(out, "%s\t%s\t%s\t%s\n", n.ID, n.Kind, cmp.Or(n.Scope, n.Workspace), text)
 		}
 	case command == "inbox approve" && len(pos) == 1:
 		n, err := s.Notice(pos[0])
 		if err != nil {
 			return err
+		}
+		if n.ProposesNew() {
+			if *parent == "" {
+				return fmt.Errorf("%s is a new project; choose the folder to create it in with --in <folder>", n.Name)
+			}
+			p, err := s.CreateProject(n.ID, *name, *parent)
+			if err == nil {
+				fmt.Fprintf(out, "%s created in %s and added to %s\nTo start git in it: rock-candy project init %s\n", p.Name, p.Path, n.Workspace, p.ID)
+			}
+			return err
+		}
+		if *parent != "" {
+			return errors.New("--in is only for new projects")
 		}
 		if n.Kind == "project" {
 			p, err := s.AcceptProject(n.ID, *name, in, out)

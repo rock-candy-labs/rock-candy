@@ -57,15 +57,17 @@ func inboxItems(s *store.Store) ([]Item, error) {
 	notices, err := s.Inbox()
 	var items []Item
 	for _, n := range notices {
-		view, label := Learning(n.ID), n.Text
-		switch n.Kind {
-		case "impact":
+		view, label, detail := Learning(n.ID), n.Text, n.Kind
+		switch {
+		case n.Kind == "impact":
 			view = ImpactNotice(n.ID)
-		case "project":
+		case n.ProposesNew():
+			view, label, detail = ProjectNotice(n.ID), "Create "+n.Name+" in "+n.Workspace+"?", "new project"
+		case n.Kind == "project":
 			view, label = ProjectNotice(n.ID), "Add "+store.DefaultName(n.Address)+" to "+n.Workspace+"?"
 		}
 		items = append(items, Item{
-			Label: label, Detail: n.Kind, Enter: Open(view),
+			Label: label, Detail: detail, Enter: Open(view),
 			Remove: confirm("Discard? "+n.Text, func() error { return s.Dismiss(n.ID) }),
 		})
 	}
@@ -127,13 +129,17 @@ func Learning(id string) View {
 	}
 }
 
-// ProjectNotice lets the person add a repository an agent found, or discard it.
+// ProjectNotice lets the person add a repository an agent found, or create a
+// project it proposed, or discard it.
 func ProjectNotice(id string) View {
 	return func(s *store.Store) (Screen, error) {
 		screen := Screen{Title: "Suggested project"}
 		n, err := s.Notice(id)
 		if err != nil {
 			return screen, err
+		}
+		if n.ProposesNew() {
+			return proposedProject(s, n), nil
 		}
 		screen.Subtitle = n.From
 		screen.Sections = []Section{{Title: n.Address}, {Title: n.Text}, {Title: "What to do", Items: []Item{
