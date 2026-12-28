@@ -111,6 +111,14 @@ Press `l` in a workspace and choose "A new document" to write one there, even be
 
 Files you add are copied to the workspace's `docs` folder, and the copy is refreshed from the original on sync and export, so edit the original while it exists. Any other file in that folder, including those written in Rock Candy or by an agent, shows up by itself.
 
+## Opening folders in an editor
+
+Press `i` to open a folder in a graphical editor: a project's repository, a workspace's `docs` folder, or a task's folder, with `plan.md` and its worktrees. The first time, Rock Candy asks which editor and remembers it. Press `I` on the same screens to choose another. The editor runs on its own, so Rock Candy does not wait for it and closing one leaves the other open.
+
+Rock Candy finds Cursor, VS Code, Zed, Windsurf, VSCodium and Sublime Text by their commands, in the `PATH` and the usual folders, and on macOS by their apps too. For one it did not find, press enter on it and give its command, or press `n` to add any other. `{dir}` is where the folder goes, as in `my-editor --new-window {dir}`; without it, the folder goes at the end. No shell runs the command. In the list, `e` edits an editor you added and `d` removes it.
+
+The choice stays on this machine and is never synced. It does not change the editor that opens files, which is still `ROCK_CANDY_EDITOR`, `VISUAL` or `EDITOR`. In a workspace, remember that a document copied from another place is replaced by its original on sync and export, so edit the original.
+
 ## Another machine
 
 ```sh

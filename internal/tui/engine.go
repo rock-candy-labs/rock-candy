@@ -260,6 +260,10 @@ type submitted struct {
 	next Effect // what comes after, as the switch list after an agent
 }
 
+// launchFailed reports an error of something that ran on its own, leaving the
+// screen and any open form as they are.
+type launchFailed struct{ err error }
+
 // edited brings back a long field written in the editor.
 type edited struct {
 	field int
@@ -307,6 +311,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, form.Done(m)
 			}
 		}
+	case launchFailed:
+		m.err = msg.err
 	case tickMsg: // drawing again shows the agents' states
 		return m, tick()
 	case sessionsChanged:

@@ -199,7 +199,9 @@ func Task(workspace, id string) View {
 				},
 				Done: Back,
 			})},
-		}}}
+		}}, folderGroup(s, func() (string, error) {
+			return existing(s.TaskDir(t), "does not exist yet: it is created when an agent opens the task")
+		})}
 		return screen, nil
 	}
 }

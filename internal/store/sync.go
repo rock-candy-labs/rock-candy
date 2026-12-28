@@ -25,6 +25,10 @@ type local struct {
 	Trusted map[string][]string `yaml:"trusted,omitempty"`
 	// Agents are the ones the person registered, besides the known ones.
 	Agents []Agent `yaml:"agents,omitempty"`
+	// FolderEditor is the id of the editor chosen to open folders, and
+	// FolderEditors are the ones the person added.
+	FolderEditor  string         `yaml:"folder_editor,omitempty"`
+	FolderEditors []FolderEditor `yaml:"folder_editors,omitempty"`
 	// Conversations are the named agent conversations, by workspace.
 	Conversations map[string][]Conversation `yaml:"conversations,omitempty"`
 	// Theme and Colors are the interface's colors on this machine.

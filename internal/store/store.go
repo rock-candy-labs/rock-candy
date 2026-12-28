@@ -311,8 +311,8 @@ func (s *Store) AddDocument(workspace, title string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(s.ScopeDir(w.ID), "docs")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	dir, err := s.DocsFolder(w.ID)
+	if err != nil {
 		return "", err
 	}
 	base := cmp.Or(Slug(title), "document") // a title may have only symbols

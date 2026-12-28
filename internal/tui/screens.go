@@ -290,7 +290,7 @@ func Workspace(id string) View {
 			{"l", "write a document, or add links, files or several", addToWorkspace(s, id)},
 			{"t", "add tool", Open(NewTool(id))},
 			{"o", "documentation folders", docsForm(s, id)},
-		}}, {"Workspace", []Action{
+		}}, folderGroup(s, func() (string, error) { return s.DocsFolder(id) }), {"Workspace", []Action{
 			{"h", "archived tasks", Open(ArchivedTasks(id))},
 			{"f", "fetch projects", fetchEffect(s, w.Projects)},
 			{"c", "rename", Ask(Form{
@@ -390,6 +390,12 @@ func Project(id string) View {
 					Submit: func(v []string, _ io.Reader, _ io.Writer) error { return s.RenameProject(id, v[0]) },
 				})},
 			},
+			More: []Group{folderGroup(s, func() (string, error) {
+				if p.Path == "" {
+					return "", fmt.Errorf("%s is not on this machine", p.Name)
+				}
+				return existing(p.Path, "is not on this machine")
+			})},
 		}, nil
 	}
 }
