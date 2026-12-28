@@ -2,6 +2,7 @@ package store
 
 import (
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -104,6 +105,79 @@ func TestClone(t *testing.T) {
 	}
 	if _, err := s.AddProject("file:///nope", "", strings.NewReader(""), io.Discard); err == nil {
 		t.Error("cloned a missing repository")
+	}
+}
+
+func TestAddDocument(t *testing.T) {
+	s := &Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	docs := filepath.Join(s.ScopeDir("one"), "docs")
+	put(t, filepath.Join(docs, "pricing.md"), "by an agent")
+	for _, test := range [][2]string{
+		{" Pricing ", "pricing-2.md"},
+		{"Pricing", "pricing-3.md"},
+		{"Ideação: à la carte", "ideacao-a-la-carte.md"},
+		{"../../workspace", "workspace.md"},
+		{"?!", "document.md"},
+		{"价格", "document-2.md"},
+	} {
+		path, err := s.AddDocument("one", test[0])
+		if err != nil || path != filepath.Join(docs, test[1]) {
+			t.Errorf("AddDocument(%q) = %q, %v; want %s", test[0], path, err, test[1])
+			continue
+		}
+		if data, _ := os.ReadFile(path); string(data) != "# "+strings.TrimSpace(test[0])+"\n\n" {
+			t.Errorf("%s = %q", test[1], data)
+		}
+	}
+	if data, _ := os.ReadFile(filepath.Join(docs, "pricing.md")); string(data) != "by an agent" {
+		t.Errorf("replaced an existing document: %q", data)
+	}
+	if _, err := s.AddDocument("one", "  "); err == nil {
+		t.Error("accepted an empty title")
+	}
+	if _, err := s.AddDocument("two", "Pricing"); err == nil {
+		t.Error("accepted a missing workspace")
+	}
+}
+
+func TestDocumentsAndCopiesDoNotReplaceEachOther(t *testing.T) {
+	s := &Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	written, err := s.AddDocument("one", "Plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := filepath.Join(t.TempDir(), "from", "plan.md")
+	put(t, original, "imported")
+	if err := s.AddLink("one", "", original); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(written); string(data) != "# Plan\n\n" {
+		t.Errorf("the copy replaced the document: %q", data)
+	}
+
+	// A copy deleted by hand still has its original, which sync copies again.
+	copied := filepath.Join(s.ScopeDir("one"), "docs", "from-plan.md")
+	if err := os.Remove(copied); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.update("one", func(w *Workspace) error { w.Links = nil; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.AddDocument("one", "From plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.refreshDocuments(); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(again); string(data) != "# From plan\n\n" {
+		t.Errorf("sync replaced the document: %q", data)
 	}
 }
 

@@ -508,9 +508,10 @@ func TestAddSeveralFromAFolder(t *testing.T) {
 	}
 	m := New(s, Workspace("one"))
 	press(m, "l")
+	see(t, m, "A new document")
 	see(t, m, "A link")
 	see(t, m, "One file")
-	press(m, "down", "down", "enter", dir, "enter")
+	press(m, "down", "down", "down", "enter", dir, "enter")
 	see(t, m, "[ ] plan.md")
 	see(t, m, "repository · becomes a project")
 	see(t, m, "sub/")
@@ -545,6 +546,54 @@ func TestAddSeveralFromAFolder(t *testing.T) {
 	}
 	if len(w.Projects) != 1 {
 		t.Errorf("projects = %v", w.Projects)
+	}
+}
+
+func TestWriteANewDocument(t *testing.T) {
+	s := &store.Store{Root: t.TempDir()}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	m := New(s, Workspace("one"))
+	press(m, "l", "enter", "enter")
+	see(t, m, "enter a title") // the form stays open
+	press(m, "Ideação de preços", "enter")
+	see(t, m, "Documents and links") // back in the workspace, already listed
+	see(t, m, "ideacao-de-precos.md")
+
+	press(m, "/", "ideacao", "enter") // enter reads it
+	see(t, m, "Ideação de preços")
+	see(t, m, "e edit")
+
+	w, _ := s.Workspace("one")
+	text, err := launch.Context(s, w.ID, nil)
+	if err != nil || !strings.Contains(text, filepath.Join(s.ScopeDir("one"), "docs", "ideacao-de-precos.md")) {
+		t.Errorf("not in the context of a conversation: %v\n%s", err, text)
+	}
+}
+
+func TestNewDocumentStaysWithoutAnEditor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plan.md")
+	if err := os.WriteFile(path, []byte("# Plan\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", "")
+	t.Setenv("ROCK_CANDY_EDITOR", "true") // returns at once, as "code" does
+	if err := editNew(strings.NewReader(""), io.Discard, path); err != nil {
+		t.Error(err)
+	}
+	t.Setenv("ROCK_CANDY_EDITOR", "false")
+	if err := editNew(strings.NewReader(""), io.Discard, path); err == nil || !strings.Contains(err.Error(), "plan.md was created") {
+		t.Errorf("failing editor: %v", err)
+	}
+	t.Setenv("ROCK_CANDY_EDITOR", "")
+	t.Setenv("PATH", t.TempDir()) // none to fall back on
+	if err := editNew(strings.NewReader(""), io.Discard, path); err == nil || !strings.Contains(err.Error(), "plan.md was created") || !strings.Contains(err.Error(), "set ROCK_CANDY_EDITOR") {
+		t.Errorf("no editor: %v", err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "# Plan\n" {
+		t.Errorf("document = %q", data)
 	}
 }
 

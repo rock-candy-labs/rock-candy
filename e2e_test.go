@@ -248,3 +248,48 @@ echo "RECEIVED $n keys"
 		})
 	}
 }
+
+// TestNewDocumentOpensInTheEditor writes a document from the workspace: the
+// editor gets the new file, and the reader shows what was written.
+func TestNewDocumentOpensInTheEditor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and drives the program for a few seconds")
+	}
+	dir := t.TempDir()
+	bin := build(t, dir)
+	if err := os.WriteFile(dir+"/editor", []byte("#!/bin/sh\necho 'Charge per seat.' >> \"$1\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := append(os.Environ(), "ROCK_CANDY_HOME="+dir+"/home", "CLAUDE_CONFIG_DIR="+dir+"/claude",
+		"PATH=/usr/bin:/bin", "TERM=xterm-256color", "ROCK_CANDY_EDITOR="+dir+"/editor")
+	for _, args := range [][]string{{"workspace", "add", "Ideas"}, {"trust", "off"}} {
+		c := exec.Command(bin, args...)
+		c.Env = env
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatal(args, string(out))
+		}
+	}
+	c := exec.Command(bin)
+	c.Env = env
+	screen := openTerminal(t, c)
+	defer func() {
+		c.Process.Kill()
+		c.Wait()
+		screen.pty.Close()
+	}()
+	screen.expect("Ideas")
+	screen.send("\r")
+	screen.expect("Documents and links")
+	screen.send("l")
+	screen.expect("A new document")
+	screen.send("\r")
+	screen.expect("Title:")
+	screen.send("Preços")
+	screen.send("\r")
+	screen.expect("\x1b[?1049h") // the interface is back from the editor
+	screen.expect("precos.md")
+	screen.send("/")
+	screen.send("precos")
+	screen.send("\r")
+	screen.expect("Charge per seat.")
+}

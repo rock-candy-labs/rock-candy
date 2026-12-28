@@ -287,7 +287,7 @@ func Workspace(id string) View {
 			{"e", "edit instructions", editInstructions(s, id)},
 		}}, {"Add", []Action{
 			{"p", "add project", Open(PickProject(id))},
-			{"l", "add links, documents or several at once", addToWorkspace(s, id)},
+			{"l", "write a document, or add links, files or several", addToWorkspace(s, id)},
 			{"t", "add tool", Open(NewTool(id))},
 			{"o", "documentation folders", docsForm(s, id)},
 		}}, {"Workspace", []Action{

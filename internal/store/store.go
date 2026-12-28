@@ -3,6 +3,7 @@
 package store
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -250,7 +251,7 @@ func (s *Store) AddLink(workspace, title, target string) error {
 				return fmt.Errorf("%s is already in the workspace", filepath.Base(original))
 			}
 		}
-		target = docName(w, original)
+		target = s.docName(w, original)
 	}
 	if title = strings.TrimSpace(title); title == "" {
 		title = strings.TrimPrefix(target, "docs/")
@@ -275,10 +276,8 @@ func (s *Store) AddLink(workspace, title, target string) error {
 
 // docName names a document's copy after the file; when the name is taken, the
 // folder it came from goes in front, then a number.
-func docName(w Workspace, original string) string {
-	taken := func(name string) bool {
-		return slices.ContainsFunc(w.Links, func(l Link) bool { return l.Target == "docs/"+name })
-	}
+func (s *Store) docName(w Workspace, original string) string {
+	taken := func(name string) bool { return s.docTaken(w, name) }
 	name := filepath.Base(original)
 	if !taken(name) {
 		return "docs/" + name
@@ -288,6 +287,50 @@ func docName(w Workspace, original string) string {
 		name = fmt.Sprintf("%d-%s", i, base)
 	}
 	return "docs/" + name
+}
+
+// docTaken reports whether a name in the docs folder belongs to a registered
+// document or to any other file there, such as one written inside Rock Candy.
+func (s *Store) docTaken(w Workspace, name string) bool {
+	_, err := os.Lstat(filepath.Join(s.ScopeDir(w.ID), "docs", name))
+	return err == nil || slices.ContainsFunc(w.Links, func(l Link) bool { return strings.EqualFold(l.Target, "docs/"+name) })
+}
+
+// AddDocument creates a markdown document in the workspace's docs folder, with
+// the title as its heading, and returns its path. The file is named after the
+// title, with a number when the name is taken. Links finds it by itself.
+func (s *Store) AddDocument(workspace, title string) (string, error) {
+	if title = strings.TrimSpace(title); title == "" {
+		return "", errors.New("enter a title")
+	}
+	w, err := s.Workspace(workspace)
+	if err != nil {
+		return "", err
+	}
+	l, err := s.local()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(s.ScopeDir(w.ID), "docs")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	base := cmp.Or(Slug(title), "document") // a title may have only symbols
+	for i, name := 2, base+".md"; ; i, name = i+1, fmt.Sprintf("%s-%d.md", base, i) {
+		// A name with an original would be replaced by it on the next sync.
+		if _, copied := l.Documents[w.ID+"/docs/"+name]; copied || s.docTaken(w, name) {
+			continue
+		}
+		path := filepath.Join(dir, name)
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		} else if err != nil {
+			return "", err
+		}
+		_, err = f.WriteString("# " + title + "\n\n")
+		return path, errors.Join(err, f.Close())
+	}
 }
 
 // RemoveLink also deletes the workspace's copy of a document, not the original.

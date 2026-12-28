@@ -13,16 +13,29 @@ import (
 	"github.com/rock-candy-labs/rock-candy/internal/store"
 )
 
-// addToWorkspace is the l key: a link, one file, or several things from a
-// folder at once.
+// addToWorkspace is the l key: a new document, a link, one file, or several
+// things from a folder at once.
 func addToWorkspace(s *store.Store, workspace string) Effect {
 	return Open(func(*store.Store) (Screen, error) {
 		w, err := s.Workspace(workspace)
 		if err != nil {
 			return Screen{Title: "Add"}, err
 		}
-		folder := ""
+		folder, created := "", ""
 		return Screen{Title: "Add", Subtitle: "documents, links and projects of " + w.Name, Sections: []Section{{Title: "What to add", Items: []Item{
+			{Label: "A new document", Detail: "written in your editor, kept in the workspace", Enter: Ask(Form{
+				Title:  "New document",
+				Fields: []string{"Title"},
+				Submit: func(v []string, _ io.Reader, _ io.Writer) (err error) {
+					created, err = s.AddDocument(workspace, v[0])
+					return err
+				},
+				// The document already exists here, so it stays whatever the editor does.
+				Done: func(m *Model) tea.Cmd {
+					m.back()
+					return Terminal(func(in io.Reader, out io.Writer) error { return editNew(in, out, created) })(m)
+				},
+			})},
 			{Label: "A link", Detail: "an http(s) address, such as a card or a doc", Enter: Ask(Form{
 				Title:  "Add a link",
 				Fields: []string{"Address", "Title (optional)"},
@@ -63,6 +76,14 @@ func addToWorkspace(s *store.Store, workspace string) Effect {
 			})},
 		}}}}, nil
 	})
+}
+
+// editNew opens a document just created. An error tells that it was kept.
+func editNew(in io.Reader, out io.Writer, path string) error {
+	if err := edit(in, out, path); err != nil {
+		return fmt.Errorf("%s was created, but the editor did not work: %w", filepath.Base(path), err)
+	}
+	return nil
 }
 
 func expand(path string) (string, error) {

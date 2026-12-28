@@ -5,7 +5,7 @@ Everything Rock Candy does, in detail. The [README](../README.md) has the instal
 ## First steps
 
 1. Press `p` to register projects. A folder with several repositories inside registers them all. Press `n` to create a workspace.
-2. Open the workspace and press `p` to add projects, pressing enter on each one (or `r` there to register a new one straight into it), then `l` for documents and links.
+2. Open the workspace and press `p` to add projects, pressing enter on each one (or `r` there to register a new one straight into it), then `l` for documents and links. A workspace can also start without projects, as a place to write ideas down.
 3. Press `/` on any list to search it. Enter opens the selected match. The mouse works too: a click selects, a click on the selected item opens it, and the wheel moves through lists and texts. Hold shift to select text in the terminal, or set `ROCK_CANDY_MOUSE=off`. Press `m` on a task, project, conversation or running agent to move it in its list with the arrows; enter keeps the place and esc puts it back. New ones come first, and the order is synced, except for running agents.
 4. Open each project and build its knowledge base, then build the workspace's.
 5. Press `n` in the workspace, or `c` on the home screen, to create a task. Add its projects with `p` and choose how to run it.
@@ -105,9 +105,11 @@ Files are copied into the tool's folder. If a script needs other files, copy the
 
 Enter on a link opens it in the default browser (`open` on macOS, `xdg-open` on Linux). Press enter on a document, a knowledge base or a project's docs to read them inside Rock Candy: markdown is formatted, `/` searches the text and `n` goes to the next match, `o` opens the document's mermaid diagrams in the browser, which draws them (only the drawing library comes from the internet), and `e` opens the file in your editor: `ROCK_CANDY_EDITOR`, otherwise `VISUAL` or `EDITOR`, otherwise nano, vim or vi. A graphical editor needs to wait for the file to close, as in `ROCK_CANDY_EDITOR="code --wait"`. Folders open as lists, without going above the folder that was opened. An agent updating a base may rewrite your edits there, so teach rules as learnings instead.
 
-Press `l` in a workspace to add a link, one file, or several at once. Several at once lists a folder: mark documents and repositories with space, or filter with `/` and press `a` to mark every match, move between folders with enter, then press `s`. Documents are added to the workspace and repositories become its projects. A document whose name is taken gets its folder's name in front, as in `sub-README.md`.
+Press `l` in a workspace and choose "A new document" to write one there, even before there is a project. Type a title: Rock Candy creates a Markdown file in the workspace's `docs` folder, with the title as its heading, and opens it in your editor. The file is named after the title, without accents or symbols, and gets a number when the name is taken, so nothing is replaced. Write as many as you want, in any format, and rename them or move them into subfolders of `docs` as you prefer. If the editor does not open, the document stays in the list.
 
-Added documents are copied to the workspace's `docs` folder, and the copy is refreshed from the original on sync and export, so edit the original while it exists. Any other file in that folder, including those written by an agent, shows up by itself.
+`l` also adds a link, one file, or several at once. Several at once lists a folder: mark documents and repositories with space, or filter with `/` and press `a` to mark every match, move between folders with enter, then press `s`. Documents are added to the workspace and repositories become its projects. A document whose name is taken gets its folder's name in front, as in `sub-README.md`.
+
+Files you add are copied to the workspace's `docs` folder, and the copy is refreshed from the original on sync and export, so edit the original while it exists. Any other file in that folder, including those written in Rock Candy or by an agent, shows up by itself.
 
 ## Another machine
 
