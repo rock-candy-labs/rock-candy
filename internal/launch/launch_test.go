@@ -225,3 +225,62 @@ func TestResumeUsesTheLastAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestContextOfAProjectWithoutGit(t *testing.T) {
+	s := &store.Store{Root: filepath.Join(t.TempDir(), "home")}
+	dir := filepath.Join(t.TempDir(), "proto")
+	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.AddProject(dir, "", strings.NewReader(""), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddWorkspace("One", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Attach("one", "proto"); err != nil {
+		t.Fatal(err)
+	}
+	var task store.Task
+	for _, title := range []string{"First", "Second"} {
+		added, err := s.AddTask("one", title, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddTaskProject(added, "proto", strings.NewReader(""), io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		if task, err = s.Task("one", added.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	text, err := Context(s, "one", &task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{p.Path + " (not versioned", "no worktree or branch", `same files: "First"`, "docs: " + filepath.Join(p.Path, "docs")} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "./proto") {
+		t.Errorf("points to a worktree that does not exist:\n%s", text)
+	}
+	cmd, err := Task(s, task, Agents[0], Mode{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(cmd.Args, p.Path) {
+		t.Errorf("the agent has no access to the folder: %v", cmd.Args)
+	}
+	if text, err := Context(s, "", nil); err != nil || !strings.Contains(text, "(not versioned)") {
+		t.Errorf("global context: %v\n%s", err, text)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := BuildKnowledge(s, store.WorkspaceScope("one"), Agents[0]); err != nil {
+		t.Errorf("a project without git holds back the workspace's base: %v", err)
+	}
+}

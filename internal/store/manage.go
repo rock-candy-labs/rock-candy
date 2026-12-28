@@ -70,7 +70,7 @@ func (s *Store) RemoveWorkspace(ref string) error {
 	})
 }
 
-// RemoveProject unregisters a project that nothing uses. Its repository stays,
+// RemoveProject unregisters a project that nothing uses. Its folder stays,
 // even when Rock Candy cloned it.
 func (s *Store) RemoveProject(ref string) error {
 	p, err := s.Project(ref)
@@ -98,7 +98,13 @@ func (s *Store) RemoveProject(ref string) error {
 	if err := os.RemoveAll(filepath.Dir(s.projectFile(p.ID))); err != nil {
 		return err
 	}
-	return s.updateLocal(func(l *local) { delete(l.Projects, p.ID) })
+	return s.updateLocal(func(l *local) {
+		delete(l.Projects, p.ID)
+		// Only archived tasks may still name it.
+		for ref, projects := range l.InPlace {
+			l.InPlace[ref] = slices.DeleteFunc(projects, func(id string) bool { return id == p.ID })
+		}
+	})
 }
 
 // Fetch updates what is known about the remotes of the given projects, or of

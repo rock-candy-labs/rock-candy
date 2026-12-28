@@ -21,7 +21,9 @@ import (
 
 const usage = `Usage: rock-candy opens the interface. Commands:
 
-  project add <folder|git address> [--name N]             a folder of repositories adds them all
+  project add <folder|git address> [--name N] [--folder]  a folder of repositories adds them all;
+                                                         --folder adds only the folder, without git
+  project init <project>                                 starts git in a project without it
   project list
   project setup <project> <command>                      prepares each new worktree
   project rename <project> <name>
@@ -146,6 +148,7 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 	flags.StringVar(&program.Command, "command", "", "")
 	flags.StringVar(&program.Resume, "resume", "", "")
 	flags.StringVar(&program.Folders, "folders", "", "")
+	folder := flags.Bool("folder", false, "")
 	archived := flags.Bool("archived", false, "")
 	modeID := flags.String("mode", "both", "")
 	var projects []string
@@ -260,12 +263,23 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 	pos = pos[2:]
 	switch {
 	case command == "project add" && len(pos) == 1:
+		if *folder {
+			p, err := s.AddFolder(pos[0], *name)
+			if err == nil {
+				fmt.Fprintf(out, "%s\t%s\n", p.ID, place(p))
+			}
+			return err
+		}
+		around := store.RepositoryAround(pos[0])
 		added, err := s.AddProjects(pos[0], *name, in, out)
 		for _, p := range added {
-			fmt.Fprintf(out, "%s\t%s\n", p.ID, p.Path)
+			fmt.Fprintf(out, "%s\t%s\n", p.ID, place(p))
 		}
 		if err != nil {
 			return err
+		}
+		if around != "" {
+			fmt.Fprintf(out, "Registered the repository %s, which has that folder inside. To register only the folder, use --folder.\n", around)
 		}
 	case command == "project list" && len(pos) == 0:
 		all, err := s.Projects()
@@ -275,6 +289,11 @@ func run(s *store.Store, args []string, in io.Reader, out io.Writer) error {
 		for _, p := range all {
 			fmt.Fprintf(out, "%s\t%s\n", p.ID, place(p))
 		}
+	case command == "project init" && len(pos) == 1:
+		if err := s.StartGit(pos[0], in, out); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Git started. Nothing was committed: tasks get worktrees after your first commit.")
 	case command == "project setup" && len(pos) == 2:
 		return s.SetSetup(pos[0], pos[1])
 
@@ -598,7 +617,12 @@ func attached(cmd *exec.Cmd, err error, in io.Reader, out io.Writer) error {
 	return cmd.Run()
 }
 
-func place(p store.Project) string { return cmp.Or(p.Path, "(not on this machine)") }
+func place(p store.Project) string {
+	if p.Unversioned() {
+		return p.Path + "\t" + store.NotVersioned
+	}
+	return cmp.Or(p.Path, "(not on this machine)")
+}
 
 func showWorkspace(s *store.Store, ref string, out io.Writer) error {
 	w, err := s.Workspace(ref)

@@ -10,6 +10,12 @@ import (
 	"time"
 )
 
+// States of a project that the task changes in its own folder.
+const (
+	NotVersioned    = "not versioned"
+	InProjectFolder = "in the project's folder"
+)
+
 // ProjectStatus is what git says about one project of a task.
 type ProjectStatus struct {
 	ID    string
@@ -65,6 +71,15 @@ func (s *Store) Status(t Task) TaskStatus {
 func (s *Store) projectStatus(t Task, id string) (ProjectStatus, time.Time) {
 	ps := ProjectStatus{ID: id, State: "no worktree"}
 	dir := s.Worktree(t, id)
+	if s.InPlace(t, id) {
+		// Other tasks and the person use the same folder, so its changes say
+		// nothing about this one.
+		ps.State = InProjectFolder
+		if p, err := s.Project(id); err == nil && p.Unversioned() {
+			ps.State = NotVersioned
+		}
+		return ps, time.Time{}
+	}
 	if !exists(dir) {
 		return ps, time.Time{}
 	}

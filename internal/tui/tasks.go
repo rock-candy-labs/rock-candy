@@ -96,10 +96,18 @@ func Task(workspace, id string) View {
 			screen.Sections = []Section{{Title: t.Description}}
 		}
 		var projects, affected []Item
+		var shared []Section
 		for _, pid := range t.Projects {
 			state := states[pid]
 			if state == "no worktree" {
 				state = "worktree is created when the agent opens"
+			}
+			if s.InPlace(t, pid) {
+				sec, detail, err := sharedFolder(s, t, pid, state)
+				if err != nil {
+					return screen, err
+				}
+				shared, state = append(shared, sec), detail
 			}
 			projects = append(projects, Item{Label: pid, Detail: state, Enter: Open(Project(pid))})
 		}
@@ -169,6 +177,7 @@ func Task(workspace, id string) View {
 			}
 		}
 		screen.Sections = append(screen.Sections, Section{Title: "Run", Items: run})
+		screen.Sections = append(screen.Sections, shared...)
 		screen.Sections = append(screen.Sections, Section{Title: "Projects", Side: true, Empty: "None yet. Press p to add the ones this task changes.", Items: projects})
 		if len(affected) > 0 {
 			screen.Sections = append(screen.Sections, Section{Title: "Possible impact", Side: true, Items: affected})
@@ -242,7 +251,7 @@ func PickTaskProject(workspace, id string) View {
 				continue
 			}
 			items = append(items, Item{Label: pid, Enter: Ask(Form{
-				Title:    "Create a worktree of " + pid + " on branch " + t.Branch() + "?",
+				Title:    addProjectQuestion(s, t, pid),
 				Terminal: always,
 				Submit:   func(_ []string, in io.Reader, out io.Writer) error { return s.AddTaskProject(t, pid, in, out) },
 			})})

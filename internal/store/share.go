@@ -37,6 +37,9 @@ func (s *Store) export(workspace, dest string, format int) (file string, unclona
 	if err := s.refreshDocuments(); err != nil {
 		return "", nil, err
 	}
+	if err := s.saveRemotes(); err != nil {
+		return "", nil, err
+	}
 	folders := map[string]string{"workspace": s.ScopeDir(w.ID)}
 	for _, id := range w.Projects {
 		p, err := s.Project(id)

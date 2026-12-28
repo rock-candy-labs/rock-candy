@@ -73,16 +73,24 @@ func Context(s *store.Store, workspace string, task *store.Task) (string, error)
 		}
 		place := p.Path
 		if task != nil && slices.Contains(task.Projects, id) {
-			place = "./" + id + " (worktree on branch " + task.Branch() + ", change it here)"
+			if s.InPlace(*task, id) {
+				if place, err = inPlace(s, p, *task); err != nil {
+					return "", err
+				}
+			} else {
+				place = "./" + id + " (worktree on branch " + task.Branch() + ", change it here)"
+			}
 			scopes = append(scopes, store.ProjectScope(id))
 		} else if task != nil && place != "" {
 			place += " (not part of the task, read only)"
 		} else if place == "" {
 			place = "not on this machine"
+		} else if p.Unversioned() {
+			place += " (not versioned)"
 		}
 		fmt.Fprintf(&b, "- %s: %s", p.Name, place)
 		if root := projectRoot(s, p, task); root != "" {
-			if err := writeDocs(&b, s, p, w.ID, root, task != nil && slices.Contains(task.Projects, id)); err != nil {
+			if err := writeDocs(&b, s, p, w.ID, root, root != p.Path); err != nil {
 				return "", err
 			}
 		}
@@ -188,6 +196,8 @@ func globalContext(s *store.Store) (string, error) {
 		place := p.Path
 		if place == "" {
 			place = "not on this machine"
+		} else if p.Unversioned() {
+			place += " (not versioned)"
 		}
 		fmt.Fprintf(&b, "- %s: %s", p.ID, place)
 		if p.Path != "" {
@@ -223,10 +233,36 @@ func globalContext(s *store.Store) (string, error) {
 	return b.String(), nil
 }
 
-// projectRoot is where the agent sees the project: its worktree in a task,
-// otherwise its clone.
+// inPlace tells the agent that it changes the project's own folder, where
+// nothing keeps its work apart from the other tasks' and the person's.
+func inPlace(s *store.Store, p store.Project, task store.Task) (string, error) {
+	if p.Path == "" {
+		return "not on this machine", nil
+	}
+	why, undo := "", ""
+	if p.Unversioned() {
+		why = "not versioned: "
+		undo = " Nothing here can be undone with git, so ask before you delete or replace what you did not create. Do not start git yourself."
+	}
+	text := p.Path + " (" + why + "change it directly in this folder, which has no worktree or branch for this task." + undo
+	others, err := s.SameFolder(task, p.ID)
+	if err != nil {
+		return "", err
+	}
+	if len(others) > 0 {
+		var titles []string
+		for _, o := range others {
+			titles = append(titles, fmt.Sprintf("%q", o.Title))
+		}
+		text += " Other open tasks change the same files: " + strings.Join(titles, ", ") + ". Read a file again before you change it."
+	}
+	return text + ")", nil
+}
+
+// projectRoot is where the agent sees the project: its worktree in a task that
+// has one, otherwise its own folder.
 func projectRoot(s *store.Store, p store.Project, task *store.Task) string {
-	if task != nil && slices.Contains(task.Projects, p.ID) {
+	if task != nil && slices.Contains(task.Projects, p.ID) && !s.InPlace(*task, p.ID) {
 		return s.Worktree(*task, p.ID)
 	}
 	return p.Path

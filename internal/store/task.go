@@ -12,7 +12,7 @@ import (
 )
 
 // Task is a unit of work in a workspace. Its record is synced; its folder, with
-// one git worktree per project, exists only on this machine.
+// one git worktree per versioned project, exists only on this machine.
 type Task struct {
 	ID        string `yaml:"-"`
 	Workspace string `yaml:"-"`
@@ -79,7 +79,8 @@ func (s *Store) Task(workspace, ref string) (Task, error) {
 	return t, read(s.taskFile(t.Workspace, t.ID), &t)
 }
 
-// AddTaskProject includes a project in the task and creates its worktree.
+// AddTaskProject includes a project in the task and creates its worktree, when
+// the project has git.
 func (s *Store) AddTaskProject(t Task, project string, in io.Reader, out io.Writer) error {
 	w, err := s.Workspace(t.Workspace)
 	if err != nil {
@@ -145,6 +146,9 @@ func (s *Store) prepare(t Task, project string, in io.Reader, out io.Writer) err
 	if p.Path == "" {
 		return fmt.Errorf("%s is not on this machine; sync or register its folder", p.Name)
 	}
+	if s.InPlace(t, project) {
+		return s.workInPlace(t, p, out)
+	}
 	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 		return err
 	}
@@ -156,6 +160,9 @@ func (s *Store) prepare(t Task, project string, in io.Reader, out io.Writer) err
 	has := func(ref string) bool {
 		_, err := git(p.Path, "rev-parse", "--verify", "-q", ref)
 		return err == nil
+	}
+	if !hasCommits(p.Path) { // nor in the remote, fetched above
+		return s.workInPlace(t, p, out)
 	}
 	// Forget worktrees whose folder was deleted by hand.
 	git(p.Path, "worktree", "prune")
@@ -184,12 +191,25 @@ func (s *Store) prepare(t Task, project string, in io.Reader, out io.Writer) err
 	return nil
 }
 
+// workInPlace makes the task use the project's own folder from now on.
+func (s *Store) workInPlace(t Task, p Project, out io.Writer) error {
+	why := "is not versioned"
+	if !p.Unversioned() {
+		why = "has no commits to make a worktree from"
+		if hasCommits(p.Path) {
+			why = "was not versioned when the task started"
+		}
+	}
+	fmt.Fprintf(out, "%s %s: the task works directly in %s\n", p.Name, why, p.Path)
+	return s.setInPlace(t, p.ID)
+}
+
 // ArchiveTask hides the task and removes its clean worktrees. Branches stay in
-// the repositories. It returns the worktrees kept for having unsaved changes.
+// the repositories, and a project used in its own folder is not touched. It returns the worktrees kept for having unsaved changes.
 func (s *Store) ArchiveTask(t Task) (kept []string, err error) {
 	for _, id := range t.Projects {
 		dir := s.Worktree(t, id)
-		if !exists(dir) {
+		if !exists(dir) || s.InPlace(t, id) {
 			continue
 		}
 		p, err := s.Project(id)
@@ -202,7 +222,10 @@ func (s *Store) ArchiveTask(t Task) (kept []string, err error) {
 		}
 	}
 	t.Archived = true
-	return kept, write(s.taskFile(t.Workspace, t.ID), t)
+	if err := write(s.taskFile(t.Workspace, t.ID), t); err != nil {
+		return kept, err
+	}
+	return kept, s.leavePlace(t)
 }
 
 // RemoveTask deletes the task's record and folder. It refuses while a worktree
@@ -215,6 +238,9 @@ func (s *Store) RemoveTask(workspace, id string) error {
 	// Look at the folder too: a project may have left the registry or the task.
 	worktrees, err := filepath.Glob(filepath.Join(s.TaskDir(t), "*", ".git"))
 	if err != nil {
+		return err
+	}
+	if err := s.holdsProject(s.TaskDir(t)); err != nil {
 		return err
 	}
 	for _, file := range worktrees {
@@ -237,7 +263,10 @@ func (s *Store) RemoveTask(workspace, id string) error {
 	if err := os.RemoveAll(s.TaskDir(t)); err != nil {
 		return err
 	}
-	return os.RemoveAll(filepath.Dir(s.taskFile(t.Workspace, t.ID)))
+	if err := os.RemoveAll(filepath.Dir(s.taskFile(t.Workspace, t.ID))); err != nil {
+		return err
+	}
+	return s.leavePlace(t)
 }
 
 // base is the main branch as last fetched, or HEAD without a remote.
@@ -267,9 +296,10 @@ func (s *Store) taskBase(t Task, project string) (string, error) {
 }
 
 // Changed reports whether the task altered the project, committed or not.
+// In the project's own folder, nobody can tell what the task did.
 func (s *Store) Changed(t Task, project string) bool {
 	dir := s.Worktree(t, project)
-	if !exists(dir) {
+	if !exists(dir) || s.InPlace(t, project) {
 		return false
 	}
 	if files, err := git(dir, "status", "--porcelain"); err == nil && files != "" {
@@ -285,6 +315,9 @@ func (s *Store) Changed(t Task, project string) bool {
 
 // Diff shows what the task altered in the project, committed or not.
 func (s *Store) Diff(t Task, project string) (string, error) {
+	if s.InPlace(t, project) {
+		return "", errInPlace
+	}
 	from, err := s.taskBase(t, project)
 	if err != nil {
 		return "", err

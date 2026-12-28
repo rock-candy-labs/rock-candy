@@ -11,7 +11,9 @@ import (
 func knowledgeItems(s *store.Store, c store.Scope, label string) []Item {
 	status := s.KnowledgeStatus(c)
 	enter := buildBase(s, c)
-	if status != "not built" {
+	if p, err := s.Project(c.ID); status == store.NeedsGit && err == nil {
+		enter = startGit(s, p)
+	} else if status != "not built" {
 		enter = Open(Browse(s.KnowledgeDir(c), browsing{
 			title:   label,
 			first:   map[string]string{"index.md": "the map"},

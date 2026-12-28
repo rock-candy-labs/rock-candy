@@ -332,6 +332,10 @@ func workspacePrompt(s *store.Store, c store.Scope) (string, []string, error) {
 				sources = append(sources, "docs "+filepath.Join(p.Path, d))
 			}
 		}
+		// Without git there is no base to build, so it does not hold back the others.
+		if len(sources) == 0 && p.Unversioned() {
+			sources = append(sources, "not versioned and without documentation, so look at its code")
+		}
 		if len(sources) == 0 {
 			return "", nil, fmt.Errorf("%s has no documentation for agents; build its base first", p.Name)
 		}

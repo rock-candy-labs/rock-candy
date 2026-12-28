@@ -80,7 +80,7 @@ func TestAddProjectRejects(t *testing.T) {
 	for label, args := range map[string][2]string{
 		"same name":   {repo(t, "auth", ""), ""},
 		"same folder": {dir, "other"},
-		"not a repo":  {t.TempDir(), ""},
+		"missing":     {filepath.Join(dir, "nope"), ""},
 		"empty":       {"", ""},
 	} {
 		if _, err := s.AddProject(args[0], args[1], strings.NewReader(""), io.Discard); err == nil {
@@ -225,8 +225,5 @@ func TestAddEveryRepositoryInAFolder(t *testing.T) {
 	}
 	if _, err := s.AddProjects(folder, "", strings.NewReader(""), io.Discard); err == nil {
 		t.Error("nothing new should be an error")
-	}
-	if _, err := s.AddProjects(t.TempDir(), "", strings.NewReader(""), io.Discard); err == nil {
-		t.Error("an empty folder should be an error")
 	}
 }

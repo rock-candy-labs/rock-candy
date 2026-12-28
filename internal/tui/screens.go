@@ -128,8 +128,11 @@ func projectItems(s *store.Store, projects []store.Project, workspaces []store.W
 	var items []Item
 	for _, p := range projects {
 		used := cmp.Or(strings.Join(used[p.ID], ", "), "in no workspace")
+		if p.Unversioned() {
+			used = store.NotVersioned + " · " + used
+		}
 		items = append(items, Item{ID: p.ID, Label: p.Name, Detail: used, Enter: Open(Project(p.ID)),
-			Remove: confirm("Unregister "+p.Name+" and delete its knowledge? The repository folder stays.", func() error { return s.RemoveProject(p.ID) })})
+			Remove: confirm("Unregister "+p.Name+" and delete its knowledge? Its folder stays.", func() error { return s.RemoveProject(p.ID) })})
 	}
 	return items
 }
@@ -165,6 +168,7 @@ func registerProject(s *store.Store) Effect { return registerInto(s, "") }
 
 // registerInto registers projects and, given a workspace, adds them to it.
 func registerInto(s *store.Store, workspace string) Effect {
+	var next Effect // a choice left to the person, after the form
 	return Ask(Form{
 		Title:  "Register project",
 		Fields: []string{"Folder, folder of repositories, or git address", "Name (optional, for one)"},
@@ -176,6 +180,11 @@ func registerInto(s *store.Store, workspace string) Effect {
 		},
 		Terminal: func(v []string) bool { return store.IsRemote(v[0]) },
 		Submit: func(v []string, in io.Reader, out io.Writer) error {
+			next = nil
+			if around := store.RepositoryAround(v[0]); around != "" {
+				next = Open(insideRepository(workspace, v[0], v[1], around))
+				return nil
+			}
 			added, err := s.AddProjects(v[0], v[1], in, out)
 			if err != nil {
 				return err
@@ -190,7 +199,16 @@ func registerInto(s *store.Store, workspace string) Effect {
 					}
 				}
 			}
+			if len(added) == 1 && added[0].Unversioned() {
+				next = Open(withoutGit(added[0].ID))
+			}
 			return nil
+		},
+		Done: func(m *Model) tea.Cmd {
+			if next == nil {
+				return nil
+			}
+			return next(m)
 		},
 	})
 }
@@ -236,7 +254,7 @@ func Workspace(id string) View {
 		for _, pid := range w.Projects {
 			item := Item{Label: pid, Detail: "registration not found"}
 			if p, err := s.Project(pid); err == nil {
-				item = Item{Label: p.Name, Detail: place(p), Enter: Open(Project(pid))}
+				item = Item{Label: p.Name, Detail: listed(p), Enter: Open(Project(pid))}
 			}
 			item.ID = pid
 			item.Remove = confirm("Take "+item.Label+" out of this workspace?", func() error { return s.Detach(id, pid) })
@@ -264,8 +282,13 @@ func Workspace(id string) View {
 			}
 			item := knowledgeItems(s, c, pid)[0]
 			// A project with its own documentation does not need a base.
-			if p, err := s.Project(pid); status == "not built" && err == nil && hasDocs(s, p, id) {
-				item.Detail = "uses the repository's docs; a base is optional"
+			if p, err := s.Project(pid); err == nil && hasDocs(s, p, id) {
+				switch status {
+				case "not built":
+					item.Detail = "uses the repository's docs; a base is optional"
+				case store.NeedsGit:
+					item.Detail = "uses the folder's docs; a base needs git"
+				}
 			}
 			knowledge = append(knowledge, item)
 		}
@@ -336,7 +359,7 @@ func PickProject(workspaceID string) View {
 		var items []Item
 		for _, p := range all {
 			if !slices.Contains(w.Projects, p.ID) {
-				items = append(items, Item{Label: p.Name, Detail: place(p), Enter: Do(func() error { return s.Attach(w.ID, p.ID) })})
+				items = append(items, Item{Label: p.Name, Detail: listed(p), Enter: Do(func() error { return s.Attach(w.ID, p.ID) })})
 			}
 		}
 		screen.Subtitle = w.Name
@@ -364,12 +387,20 @@ func Project(id string) View {
 		for _, w := range using {
 			items = append(items, Item{Label: w.Name, Detail: w.Description, Enter: Open(Workspace(w.ID))})
 		}
+		remote, docs := cmp.Or(p.Remote, "no remote"), "Documentation in the repository"
+		var git []Section
+		if p.Unversioned() {
+			remote, docs = store.NotVersioned, "Documentation in the folder"
+			git = []Section{{Title: "Git", Items: []Item{{
+				Label: "Start git", Detail: "new tasks get worktrees after your first commit", Enter: startGit(s, p),
+			}}}}
+		}
 		return Screen{
 			Title:    p.Name,
-			Subtitle: place(p) + "  " + cmp.Or(p.Remote, "no remote"),
-			Sections: []Section{
+			Subtitle: place(p) + "  " + remote,
+			Sections: append(git, []Section{
 				{Title: "Knowledge", Items: knowledgeItems(s, store.ProjectScope(id), "Knowledge base")},
-				{Title: "Documentation in the repository", Empty: "None found. Press o on the home or workspace screen to add folder names.", Items: docItems(s, p)},
+				{Title: docs, Empty: "None found. Press o on the home or workspace screen to add folder names.", Items: docItems(s, p)},
 				{Title: "Used in", Side: true, Empty: "No workspace.", Items: items},
 				{Title: "Worktree setup", Side: true, Items: []Item{{
 					Label: cmp.Or(p.Setup, "None"), Detail: "runs in each new worktree",
@@ -380,7 +411,7 @@ func Project(id string) View {
 						Submit: func(v []string, _ io.Reader, _ io.Writer) error { return s.SetSetup(id, v[0]) },
 					}),
 				}}},
-			},
+			}...),
 			Actions: []Action{
 				{"f", "fetch", fetchEffect(s, []string{id})},
 				{"c", "rename", Ask(Form{
@@ -495,6 +526,14 @@ func always([]string) bool { return true }
 
 func place(p store.Project) string {
 	return cmp.Or(p.Path, "not on this machine")
+}
+
+// listed is where a project is, for a list, which may cut the end.
+func listed(p store.Project) string {
+	if p.Unversioned() {
+		return store.NotVersioned + " · " + place(p)
+	}
+	return place(p)
 }
 
 func confirm(question string, do func() error) Effect {

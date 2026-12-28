@@ -14,7 +14,8 @@ import (
 
 // AddProjects registers a repository, or every repository directly inside a
 // folder, such as one where several projects are cloned. Those already
-// registered are skipped; a failure does not stop the others.
+// registered are skipped; a failure does not stop the others. A folder without
+// any repository is registered itself, as a project without git.
 func (s *Store) AddProjects(source, name string, in io.Reader, out io.Writer) ([]Project, error) {
 	if IsRemote(source) {
 		p, err := s.AddProject(source, name, in, out)
@@ -36,11 +37,13 @@ func (s *Store) AddProjects(source, name string, in io.Reader, out io.Writer) ([
 	}
 	var added []Project
 	var failed []error
+	repos := 0
 	for _, e := range entries {
 		repo := filepath.Join(dir, e.Name())
 		if !e.IsDir() || !exists(filepath.Join(repo, ".git")) {
 			continue
 		}
+		repos++
 		if _, known := s.projectAt(repo); known {
 			continue
 		}
@@ -51,8 +54,15 @@ func (s *Store) AddProjects(source, name string, in io.Reader, out io.Writer) ([
 		}
 		added = append(added, p)
 	}
+	if repos == 0 {
+		p, err := s.AddProject(dir, name, in, out)
+		if err != nil {
+			return nil, err
+		}
+		return []Project{p}, nil
+	}
 	if len(added) == 0 && len(failed) == 0 {
-		return nil, fmt.Errorf("%s is not a git repository and has none inside it, or they are all registered", dir)
+		return nil, fmt.Errorf("the repositories in %s are all registered", dir)
 	}
 	return added, errors.Join(failed...)
 }
@@ -69,9 +79,13 @@ func IsRemote(source string) bool {
 	return strings.Contains(source, "://") || strings.HasPrefix(source, "git@")
 }
 
-// AddProject registers a local repository, or clones a remote one first. The
+// AddProject registers a local folder, or clones a remote repository first. The
 // streams let git ask for a passphrase and show progress while cloning.
 func (s *Store) AddProject(source, name string, in io.Reader, out io.Writer) (Project, error) {
+	return s.addProject(source, name, false, in, out)
+}
+
+func (s *Store) addProject(source, name string, alone bool, in io.Reader, out io.Writer) (Project, error) {
 	source, name = strings.TrimSpace(source), strings.TrimSpace(name)
 	if source == "" {
 		return Project{}, errors.New("enter a folder or a git address")
@@ -82,8 +96,8 @@ func (s *Store) AddProject(source, name string, in io.Reader, out io.Writer) (Pr
 		if err != nil {
 			return Project{}, err
 		}
-		if source, err = git(path, "rev-parse", "--show-toplevel"); err != nil {
-			return Project{}, fmt.Errorf("%s is not a git repository", path)
+		if source, err = s.projectFolder(path, alone); err != nil {
+			return Project{}, err
 		}
 	}
 	if name == "" {
@@ -93,16 +107,27 @@ func (s *Store) AddProject(source, name string, in io.Reader, out io.Writer) (Pr
 	if p.ID == "" {
 		return p, errors.New("enter a name with letters or numbers")
 	}
+	all, err := s.Projects()
+	if err != nil {
+		return p, err
+	}
+	for _, other := range all {
+		if !remote && other.Path == source {
+			return p, fmt.Errorf("this folder is already registered as %q", other.ID)
+		}
+	}
 	if exists(s.projectFile(p.ID)) {
 		// A synced project that is not here yet: accept the folder where it is.
 		known, err := s.Project(p.ID)
 		if err != nil {
 			return known, err
 		}
-		origin, _ := git(source, "remote", "get-url", "origin")
-		if !remote && known.Path == "" && sameRemote(origin, known.Remote) {
-			known.Path = source
-			return known, s.updateLocal(func(l *local) { l.Projects[p.ID] = source })
+		// Without an address to compare, the name the person gave is enough.
+		if !remote && known.Path == "" && (known.Remote == "" || sameRemote(origin(source), known.Remote)) {
+			if err := s.updateLocal(func(l *local) { l.Projects[p.ID] = source }); err != nil {
+				return known, err
+			}
+			return s.Project(p.ID)
 		}
 		return p, fmt.Errorf("project %q already exists; use another name", p.ID)
 	}
@@ -112,17 +137,8 @@ func (s *Store) AddProject(source, name string, in io.Reader, out io.Writer) (Pr
 			return p, err
 		}
 	}
-	all, err := s.Projects()
-	if err != nil {
-		return p, err
-	}
-	for _, other := range all {
-		if other.Path == p.Path {
-			return p, fmt.Errorf("this folder is already registered as %q", other.ID)
-		}
-	}
-	if origin, err := git(p.Path, "remote", "get-url", "origin"); err == nil {
-		p.Remote = withoutCredentials(origin)
+	if !p.Unversioned() {
+		p.Remote = origin(p.Path)
 	}
 	if !remote {
 		if err := s.updateLocal(func(l *local) { l.Projects[p.ID] = p.Path }); err != nil {

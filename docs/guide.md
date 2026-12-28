@@ -4,7 +4,7 @@ Everything Rock Candy does, in detail. The [README](../README.md) has the instal
 
 ## First steps
 
-1. Press `p` to register projects. A folder with several repositories inside registers them all. Press `n` to create a workspace.
+1. Press `p` to register projects. A folder with several repositories inside registers them all, and a folder without git works too: see [Projects without git](#projects-without-git). Press `n` to create a workspace.
 2. Open the workspace and press `p` to add projects, pressing enter on each one (or `r` there to register a new one straight into it), then `l` for documents and links. A workspace can also start without projects, as a place to write ideas down.
 3. Press `/` on any list to search it. Enter opens the selected match. The mouse works too: a click selects, a click on the selected item opens it, and the wheel moves through lists and texts. Hold shift to select text in the terminal, or set `ROCK_CANDY_MOUSE=off`. Press `m` on a task, project, conversation or running agent to move it in its list with the arrows; enter keeps the place and esc puts it back. New ones come first, and the order is synced, except for running agents.
 4. Open each project and build its knowledge base, then build the workspace's.
@@ -63,7 +63,7 @@ Press `v` on any of them, or on the home and workspace screens, to see the comma
 
 The home screen lists the open tasks of every workspace, the most recently active first, with their state read from git: new, planned, in progress (uncommitted changes), commits not pushed, or pushed. `rock-candy task recent` prints the same list. Projects and global tools have their own screens, so the home screen stays short.
 
-Each project of a task gets a git worktree on the branch `task/<name>`, created from the remote's main branch, so tasks never share a working folder. Ignored files such as `.env` do not come along; set a setup command in the project to copy them:
+Each project of a task gets a git worktree, except [those without git](#projects-without-git), on the branch `task/<name>`, created from the remote's main branch, so tasks never share a working folder. Ignored files such as `.env` do not come along; set a setup command in the project to copy them:
 
 ```sh
 rock-candy project setup my-project 'cp "$ROCK_CANDY_SOURCE/.env" . && npm install'
@@ -72,6 +72,18 @@ rock-candy project setup my-project 'cp "$ROCK_CANDY_SOURCE/.env" . && npm insta
 Archiving removes clean worktrees only. Branches and unsaved changes stay. Press `h` in the workspace to reopen an archived task, or `d` on a task to delete it. Deleting refuses while there are unsaved changes.
 
 If a task changes a project that another workspace uses, the task shows a possible impact. You choose to analyze it in the background with a read-only agent, signal it to the other workspace, or ignore it.
+
+## Projects without git
+
+To try something out before versioning it, register its folder as any other project. It shows as "not versioned", and Rock Candy offers to start git, which you can also do later, in the project or with `rock-candy project init <project>`. Starting git only creates the repository: you choose what goes in the first commit.
+
+A task changes the project's folder directly, since there is nothing to make a worktree from. It has no branch, diff, impact check or setup command, and nothing can be undone with git. Several tasks on the project change the same files, so the task lists the others, and each agent is told about them. Archiving or deleting a task never touches the folder.
+
+Once the project has git and a first commit, new tasks get worktrees. Those already open stay in the folder until you archive them; an archived one gets a worktree if you reopen it. A repository without commits works like a folder without git. When a project gets a remote, Rock Candy notices and saves its address on the next sync or export.
+
+Without git there is no knowledge base, because a base records the commit it was built from. Documentation in the folder is still pointed to in every session. Without a remote, another machine or person cannot clone the project, and sync and export say so: copy the folder there and register it with the same name.
+
+If the folder is inside a repository, Rock Candy asks whether to register the repository or only the folder. `rock-candy project add` takes the repository, and only the folder with `--folder`. A folder that contains Rock Candy's data, or is inside it, is refused.
 
 ## Instructions
 

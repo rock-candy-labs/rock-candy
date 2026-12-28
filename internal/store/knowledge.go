@@ -93,14 +93,23 @@ func (s *Store) BuiltFrom(p Project) string {
 	return commit
 }
 
+// NeedsGit is the state of a base that cannot be built: a base records the
+// commit it was made from.
+const NeedsGit = "needs git"
+
 // KnowledgeStatus says whether a base exists and is current.
 func (s *Store) KnowledgeStatus(c Scope) string {
 	if s.Index(c) == "" {
+		if c.Kind == "project" {
+			if p, err := s.Project(c.ID); err == nil && p.Unversioned() {
+				return NeedsGit
+			}
+		}
 		return "not built"
 	}
 	if c.Kind == "project" {
 		p, err := s.Project(c.ID)
-		if err != nil || p.Path == "" {
+		if err != nil || p.Path == "" || p.Unversioned() {
 			return "built"
 		}
 		from := s.BuiltFrom(p)
@@ -309,7 +318,10 @@ func (s *Store) Checkout(p Project) (dir, commit string, done func(), err error)
 	if p.Path == "" {
 		return "", "", nil, fmt.Errorf("%s is not on this machine; sync or register its folder", p.Name)
 	}
-	if commit, err = git(p.Path, "rev-parse", base(p.Path)); err != nil {
+	if p.Unversioned() {
+		return "", "", nil, fmt.Errorf("%s is not versioned; start git in it and commit to build its base", p.Name)
+	}
+	if commit, err = git(p.Path, "rev-parse", "--verify", "-q", base(p.Path)); err != nil {
 		return "", "", nil, fmt.Errorf("%s has no commits yet", p.Name)
 	}
 	tmp := filepath.Join(os.TempDir(), "rock-candy")

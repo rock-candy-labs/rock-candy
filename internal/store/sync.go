@@ -17,6 +17,9 @@ import (
 type local struct {
 	Projects  map[string]string `yaml:"projects,omitempty"`  // id -> folder
 	Documents map[string]string `yaml:"documents,omitempty"` // workspace/docs/file -> original
+	// InPlace has the projects that each task changes in their own folder,
+	// without a worktree, by workspace/task.
+	InPlace map[string][]string `yaml:"in_place,omitempty"`
 	// Trust says whether agents may open Rock Candy folders without asking
 	// to trust each one; empty until the person answers.
 	Trust *bool `yaml:"trust_agents,omitempty"`
@@ -66,6 +69,9 @@ func (s *Store) local() (local, error) {
 	}
 	if l.Documents == nil {
 		l.Documents = map[string]string{}
+	}
+	if l.InPlace == nil {
+		l.InPlace = map[string][]string{}
 	}
 	return l, err
 }
@@ -250,6 +256,9 @@ func (s *Store) Sync(in io.Reader, out io.Writer) error {
 	if err := s.refreshDocuments(); err != nil {
 		return err
 	}
+	if err := s.saveRemotes(); err != nil {
+		return err
+	}
 	if err := s.writeIgnore(); err != nil {
 		return err
 	}
@@ -300,11 +309,30 @@ func (s *Store) Sync(in io.Reader, out io.Writer) error {
 	if err := run("push", "-q", "-u", "origin", branch); err != nil {
 		return err
 	}
+	if err := s.warnUnclonable(out); err != nil {
+		return err
+	}
 	return s.CloneMissing(nil, in, out)
 }
 
+// warnUnclonable names the projects whose code exists only on this machine.
+func (s *Store) warnUnclonable(out io.Writer) error {
+	all, err := s.Projects()
+	var names []string
+	for _, p := range all {
+		if p.Path != "" && p.Remote == "" {
+			names = append(names, p.ID)
+		}
+	}
+	if len(names) > 0 {
+		fmt.Fprintln(out, "No git address, so another machine cannot clone: "+strings.Join(names, ", "))
+	}
+	return err
+}
+
 // CloneMissing clones the given projects, or all, when absent from this
-// machine. One failure does not stop the others.
+// machine. One failure does not stop the others. A project without an address
+// is not a failure, or every sync on the other machines would fail.
 func (s *Store) CloneMissing(ids []string, in io.Reader, out io.Writer) error {
 	if ids == nil {
 		all, err := s.Projects()
@@ -323,7 +351,7 @@ func (s *Store) CloneMissing(ids []string, in io.Reader, out io.Writer) error {
 		case p.Path != "":
 			continue
 		case p.Remote == "":
-			err = errors.New("no git address to clone from")
+			fmt.Fprintf(out, "%s has no git address to clone from. To use it here, copy its folder and register it with the name %s.\n", p.Name, id)
 		default:
 			err = clone(p.Remote, s.cloneDir(id), in, out)
 		}

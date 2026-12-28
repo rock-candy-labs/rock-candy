@@ -18,7 +18,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Project is a repository. It is registered once and shared by workspaces.
+// Project is a repository, or a folder without git. It is registered once and
+// shared by workspaces.
 type Project struct {
 	ID     string `yaml:"-"`
 	Name   string `yaml:"name"`
@@ -105,6 +106,10 @@ func (s *Store) Project(ref string) (Project, error) {
 		if p.Path == "" && path != "" && exists(path) {
 			p.Path = path
 		}
+	}
+	// The repository may have got a remote after it was registered.
+	if p.Remote == "" && p.Path != "" && !p.Unversioned() {
+		p.Remote = origin(p.Path)
 	}
 	return p, err
 }
